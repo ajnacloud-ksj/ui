@@ -266,3 +266,26 @@ describe("the error map", () => {
     }
   });
 });
+
+describe("membersApi: the legacy verbs (member_actions legacy, SDK 4.10.0)", () => {
+  it.each([
+    ["lock", "/v1/users/s%2F1/lock"],
+    ["unlock", "/v1/users/s%2F1/unlock"],
+  ] as const)(
+    "%s posts {} to %s with CSRF and the Idempotency-Key",
+    async (verb, path) => {
+      const fetchImpl = vi.fn(async () => json(200, {}));
+      await membersApi("/v1/users", fetchImpl, { csrf: () => "csrf-123" })[
+        verb
+      ]("s/1", {
+        idempotencyKey: "key-1",
+      });
+      const { url, init, headers } = call(fetchImpl);
+      expect(url).toBe(path);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(String(init.body))).toEqual({});
+      expect(headers["X-Ajna-CSRF"]).toBe("csrf-123");
+      expect(headers["Idempotency-Key"]).toBe("key-1");
+    },
+  );
+});

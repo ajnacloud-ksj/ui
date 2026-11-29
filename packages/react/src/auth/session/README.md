@@ -40,11 +40,17 @@ portal. They arrive through the app backend (BFF, backend-for-frontend):
    also sends `X-Ajna-CSRF`. A 401 gets one refresh and a replay. If the
    backend refuses the refresh, or the replay gets a 401 again, the page starts the BFF
    sign-in (the loop guard applies). If the refresh cannot reach the backend,
-   only that call fails.
+   only that call fails. A 401 `SIGN_IN_REQUIRED` (no credential at all, SDK 4.10.0) skips
+   the refresh and starts the sign-in at once, through the same loop guard
+   (`sign-in-required.ts`). The page always goes to its own start: the answer's
+   `sign_in_url` is accepted only when its text is exactly that start, and is never followed
+   otherwise. One page starts the sign-in at most once, even for parallel 401s.
 5. **Sign-out** (`signOut`, `useAppSession().logout`, and the idle timeout).
    First the `onSignOut` cleanups run (for example, the query cache). Then
    `POST /api/v1/auth/logout` runs (the wait is 3 s at most). Then the page
-   goes to the portal (`portalSignOutUrl`). The sign-out writes
+   goes to the answer's `next` when it is the org portal (https, no userinfo, the same origin
+   as `resolvePortalUrl()`: `logout-next.ts`, SDK 4.10.0), else to the portal
+   (`portalSignOutUrl`). The sign-out writes
    `ajna_signed_out_at` (a time, not a token) to localStorage. Every other open
    tab of the app then signs out too (`watchSignOutInOtherTabs`). For 30 s
    after a sign-out, a 401 starts no sign-in.
@@ -64,7 +70,7 @@ host-only, so every route must be same-origin with the page.
 | `/v1/auth/oidc/callback`       | GET    | The backend redeems the code, sets the cookies and redirects to `return`. The page never calls it. |
 | `/v1/auth/oidc/refresh`        | POST   | Rotates the cookie session. 2xx: refreshed. 4xx: the session is over. 5xx: try later.              |
 | `/v1/auth/me`                  | GET    | The signed-in user: `user_id`, `username`, `email`, `role`, `tenant_id` (an envelope is accepted). |
-| `/v1/auth/logout`              | POST   | Clears the session cookies on this browser only.                                                   |
+| `/v1/auth/logout`              | POST   | Clears the session cookies on this browser only. SDK 4.10.0: may answer `next` (the org portal).   |
 | `/v1/auth/config`              | GET    | Public. The module never refreshes on a 401 from it.                                               |
 
 Headers and cookies:

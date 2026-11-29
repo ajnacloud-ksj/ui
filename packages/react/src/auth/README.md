@@ -62,6 +62,8 @@ The session throws if it is used before this call (a wiring fault, never a silen
 
 `MembersBlock` lists, invites, changes roles, suspends, restores and removes an app's members. The platform membership service decides every rule; the block shows its answer. The error codes are exactly spec v1.6 section C's map (a test pins them).
 
+Disable and enable follow `member_actions` from `GET /v1/users/me/capabilities` (SDK 4.10.0): `"h3"` uses suspend/restore, `"legacy"` uses lock/unlock. `setMemberAccess()` is the one place that chooses the verb. A missing or unknown value disables both actions with a message; it is never guessed. The legacy branch goes when every stack runs the cockpit membership adapter (`LEGACY_REMOVAL_CONDITION`).
+
 ## Tests
 
 - `pnpm --filter @ajnacloud/ui test` runs these with the design components' tests.

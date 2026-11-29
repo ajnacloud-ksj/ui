@@ -6,6 +6,12 @@ import { Button } from "@/components/button";
 import { Table } from "@/components/table";
 
 import {
+  MEMBER_ACTIONS_UNAVAILABLE_MESSAGE,
+  type MemberActionsMode,
+  memberActionsMode,
+  setMemberAccess,
+} from "./member-actions";
+import {
   type InviteBody,
   type Member,
   type MembersApi,
@@ -167,6 +173,14 @@ export function MembersBlock({ api, title = "Members" }: MembersBlockProps) {
   }
 
   const canManage = caps?.can_manage === true;
+  // Which disable/enable verbs the stack serves (SDK 4.10.0). Unknown: both are disabled, and
+  // the page says why; never guessed.
+  let accessMode: MemberActionsMode | null = null;
+  try {
+    accessMode = caps ? memberActionsMode(caps) : null;
+  } catch {
+    accessMode = null;
+  }
   const roleLabel = (id: string) =>
     caps?.roles.find((r) => r.id === id)?.label ?? id;
 
@@ -195,6 +209,14 @@ export function MembersBlock({ api, title = "Members" }: MembersBlockProps) {
           </div>
         )}
       </header>
+
+      {canManage && caps && !accessMode && (
+        <Banner
+          variant="warning"
+          data-testid="members-actions-unavailable"
+          title={MEMBER_ACTIONS_UNAVAILABLE_MESSAGE}
+        />
+      )}
 
       {error && (
         <Banner
@@ -279,9 +301,18 @@ export function MembersBlock({ api, title = "Members" }: MembersBlockProps) {
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={pending}
+                        disabled={pending || !accessMode}
                         onClick={() =>
-                          void act(() => api.restore(m.sub, undefined, key()))
+                          accessMode &&
+                          void act(() =>
+                            setMemberAccess(
+                              api,
+                              accessMode,
+                              m.sub,
+                              true,
+                              key(),
+                            ),
+                          )
                         }
                       >
                         Restore
@@ -290,7 +321,7 @@ export function MembersBlock({ api, title = "Members" }: MembersBlockProps) {
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={pending}
+                        disabled={pending || !accessMode}
                         onClick={() =>
                           setDialog({ kind: "suspend", member: m })
                         }
@@ -402,7 +433,13 @@ export function MembersBlock({ api, title = "Members" }: MembersBlockProps) {
         onOpenChange={(open) => !open && setDialog(null)}
         onSubmit={(reason) =>
           dialog?.kind === "suspend" &&
-          void act(() => api.suspend(dialog.member.sub, reason, key()))
+          accessMode &&
+          void act(() =>
+            setMemberAccess(api, accessMode, dialog.member.sub, false, {
+              reason,
+              ...key(),
+            }),
+          )
         }
       />
       <RemoveDialog

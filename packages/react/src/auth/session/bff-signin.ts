@@ -4,6 +4,7 @@ import {
   enforceIdleTimeout,
   markActivity,
 } from "./idle-timeout";
+import { logoutNextUrl } from "./logout-next";
 import { portalSignOutUrl } from "./portal-url";
 import {
   type IAppSessionUser,
@@ -189,11 +190,19 @@ export interface IBffStartOptions {
 }
 
 /**
+ * The page's own sign-in start without `?return=`, or null when the API is not same-origin with
+ * the page. A SIGN_IN_REQUIRED `sign_in_url` must equal it (sign-in-required.ts).
+ */
+export function bffStartBase(): string | null {
+  return cookieModeUrl(START_PATH);
+}
+
+/**
  * The same-origin start URL, or null when the API is not same-origin with the page: the
  * backend's host-only cookies would never reach the page.
  */
 export function bffStartUrl(options: IBffStartOptions = {}): string | null {
-  const base = cookieModeUrl(START_PATH);
+  const base = bffStartBase();
   if (!base) return null;
   const url = new URL(base);
   url.searchParams.set(
@@ -502,11 +511,13 @@ export type TSignOutReason = "user" | "idle";
 /**
  * End the backend cookie session on THIS browser: `POST /api/v1/auth/logout` in cookie mode, so
  * the backend clears its session cookies. No bearer is sent, so this signs out this device only.
- * Waits at most SIGN_OUT_WAIT_MS, so a slow backend never traps the user.
+ * Waits at most SIGN_OUT_WAIT_MS, so a slow backend never traps the user. Resolves to the
+ * answer's `next` when it is the org portal (logout-next.ts, ajna-cloud-sdk 4.10.0), else null;
+ * never rejects.
  */
-async function clearBackendSession(): Promise<void> {
+async function clearBackendSession(): Promise<string | null> {
   const url = cookieModeUrl(LOGOUT_PATH);
-  if (!url) return;
+  if (!url) return null;
   const request = fetch(url, {
     method: "POST",
     credentials: "same-origin",
@@ -517,21 +528,24 @@ async function clearBackendSession(): Promise<void> {
     },
     body: "{}",
   }).then(
-    () => undefined,
-    () => undefined,
+    async (res) =>
+      res.ok ? logoutNextUrl(await res.json().catch(() => null)) : null,
+    () => null,
   );
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, SIGN_OUT_WAIT_MS);
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), SIGN_OUT_WAIT_MS);
   });
-  await Promise.race([request, timeout]);
+  const next = await Promise.race([request, timeout]);
   clearTimeout(timer);
+  return next;
 }
 
 /**
  * Sign this browser out: forget the user, clear the backend cookies, then the idle clock, the
- * loop guard and any old token. Resolves to where the caller must go next: the portal, still
- * signed in there (portal-url.ts portalSignOutUrl). Navigation is the caller's (sign-out.ts).
+ * loop guard and any old token. Resolves to where the caller must go next: the logout's `next`
+ * when the backend sent the org portal's sign-out (SDK 4.10.0), else the portal, still signed in
+ * there (portal-url.ts portalSignOutUrl). Navigation is the caller's (sign-out.ts).
  */
 export async function signOutBffSession(
   options: { reason?: TSignOutReason } = {},
@@ -539,9 +553,9 @@ export async function signOutBffSession(
   // First: other tabs follow this sign-out (sign-out.ts watchSignOutInOtherTabs).
   storageSet(local, SIGNED_OUT_AT_KEY, String(Date.now()));
   setSessionUser(null);
-  await clearBackendSession();
+  const next = await clearBackendSession();
   purgeBrowserTokens();
   clearIdleState();
   storageSet(session, AUTO_STARTED_KEY, null);
-  return portalSignOutUrl(options.reason ?? "user");
+  return next ?? portalSignOutUrl(options.reason ?? "user");
 }

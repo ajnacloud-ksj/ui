@@ -19,6 +19,7 @@ const CAPS: MembersCapabilities = {
     { id: "user", label: "User" },
     { id: "admin", label: "Admin" },
   ],
+  member_actions: "h3",
 };
 
 const MEMBERS: Member[] = [
@@ -66,6 +67,8 @@ function fakeApi(overrides: Partial<MembersApi> = {}): MembersApi {
     changeRole: vi.fn(async () => ({ changed: true })),
     suspend: vi.fn(async () => ({ status: "suspended" as const })),
     restore: vi.fn(async () => ({ status: "active" as const })),
+    lock: vi.fn(async () => ({})),
+    unlock: vi.fn(async () => ({})),
     remove: vi.fn(async () => ({ removed: true })),
     resend: vi.fn(async () => ({ sent: true })),
     cancelInvite: vi.fn(async () => ({ cancelled: true })),
@@ -346,4 +349,65 @@ describe("row actions", () => {
     expect(row("s-ravi").queryByRole("button")).toBeNull();
     expect(row("s-ravi").queryByRole("combobox")).toBeNull();
   });
+});
+
+describe("disable and enable follow member_actions (SDK 4.10.0)", () => {
+  it("on a legacy stack, Suspend locks and Restore unlocks", async () => {
+    const api = fakeApi({
+      capabilities: vi.fn(async () => ({
+        ...CAPS,
+        member_actions: "legacy" as const,
+      })),
+    });
+    const { user } = await renderBlock(api);
+    await user.click(row("s-ravi").getByRole("button", { name: "Suspend" }));
+    await user.type(screen.getByLabelText("Reason"), "Left the team");
+    await user.click(screen.getByTestId("members-suspend-submit"));
+    await waitFor(() =>
+      expect(api.lock).toHaveBeenCalledWith("s-ravi", {
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(api.suspend).not.toHaveBeenCalled();
+    await user.click(row("s-susp").getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(api.unlock).toHaveBeenCalledWith("s-susp", {
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(api.restore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["unknown", "h4"],
+  ])(
+    "with a %s value, disables both and says why, never guessing",
+    async (_, value) => {
+      const api = fakeApi({
+        capabilities: vi.fn(async () => ({
+          ...CAPS,
+          member_actions: value as MembersCapabilities["member_actions"],
+        })),
+      });
+      await renderBlock(api);
+      expect(
+        screen.getByTestId("members-actions-unavailable").textContent,
+      ).toContain("could not tell which member actions");
+      expect(
+        (
+          row("s-ravi").getByRole("button", {
+            name: "Suspend",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        (
+          row("s-susp").getByRole("button", {
+            name: "Restore",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+    },
+  );
 });
