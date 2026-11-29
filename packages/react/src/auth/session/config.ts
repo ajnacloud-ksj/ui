@@ -25,10 +25,28 @@ export interface AppSessionConfig {
   portalOrgHost: string;
   /** The portal for a host with no zone (localhost, a bare host): a plain host name. */
   fallbackPortalHost: string;
+  /**
+   * The page is the platform SIGN-IN HOST (the org portal), not an app: its own `<org>.<zone>`
+   * host is the door it signs in on, so it is never treated as an app's bare host (which has no
+   * sign-in). Only the portal sets it; every app leaves it false. The same-origin check and the
+   * one-start guard still apply.
+   */
+  signInHost: boolean;
 }
 
 export type AppSessionSettings = Pick<AppSessionConfig, "fallbackPortalHost"> &
   Partial<Omit<AppSessionConfig, "fallbackPortalHost">>;
+
+/** signInHost: a real boolean, or absent (false). A string such as "true" is a wiring fault. */
+function checkedSignInHost(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `configureAppSession: signInHost must be true or false, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
 
 const HOST =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -78,6 +96,7 @@ export function configureAppSession(settings: AppSessionSettings): void {
       fallbackPortalHost,
     ),
     fallbackPortalHost,
+    signInHost: checkedSignInHost(settings.signInHost),
   });
 }
 

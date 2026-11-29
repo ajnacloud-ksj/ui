@@ -50,3 +50,27 @@ describe("configureAppSession portalOrgHost", () => {
     );
   });
 });
+
+describe("signInHost", () => {
+  it("is false unless set", () => {
+    configureAppSession({ fallbackPortalHost: "portal.example.test" });
+    expect(sessionConfig().signInHost).toBe(false);
+  });
+
+  it("is true for the sign-in host", () => {
+    configureAppSession({
+      fallbackPortalHost: "portal.example.test",
+      signInHost: true,
+    });
+    expect(sessionConfig().signInHost).toBe(true);
+  });
+
+  it.each(["true", 1, "yes", null])("refuses a non-boolean %j", (value) => {
+    expect(() =>
+      configureAppSession({
+        fallbackPortalHost: "portal.example.test",
+        signInHost: value as unknown as boolean,
+      }),
+    ).toThrow(/signInHost must be true or false/);
+  });
+});
