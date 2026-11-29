@@ -356,38 +356,6 @@ export function MembersBlock({ api, title = "Members" }: MembersBlockProps) {
                         Cancel invite
                       </Button>
                     )}
-                    {m.status === "active" && !m.no_email && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={pending}
-                        onClick={() =>
-                          void act(() => api.resetPassword(m.sub, key()))
-                        }
-                      >
-                        Send password reset
-                      </Button>
-                    )}
-                    {m.no_email && m.status !== "suspended" && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={pending}
-                        onClick={() =>
-                          void act(
-                            () => api.temporaryPassword(m.sub, key()),
-                            (r) =>
-                              setSecret({
-                                name: m.display_name,
-                                password: (r as { temporary_password: string })
-                                  .temporary_password,
-                              }),
-                          )
-                        }
-                      >
-                        Temporary password
-                      </Button>
-                    )}
                     <Button
                       size="sm"
                       variant="ghost"

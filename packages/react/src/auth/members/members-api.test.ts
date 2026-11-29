@@ -108,14 +108,6 @@ describe("membersApi: writes", () => {
     ["remove", ["s1"], "DELETE", "/v1/users/s1", undefined],
     ["resend", ["s1"], "POST", "/v1/users/s1/resend-invitation", undefined],
     ["cancelInvite", ["s1"], "POST", "/v1/users/s1/cancel-invite", undefined],
-    ["resetPassword", ["s1"], "POST", "/v1/users/s1/reset-password", undefined],
-    [
-      "temporaryPassword",
-      ["s1"],
-      "POST",
-      "/v1/users/s1/temporary-password",
-      undefined,
-    ],
   ] as const)("%s(%j) → %s %s", async (method, args, verb, url, body) => {
     const fetchImpl = vi.fn(async () => json(200, {}));
     const api = membersApi("/v1/users", fetchImpl) as unknown as Record<
@@ -288,4 +280,13 @@ describe("membersApi: the legacy verbs (member_actions legacy, SDK 4.10.0)", () 
       expect(headers["Idempotency-Key"]).toBe("key-1");
     },
   );
+});
+
+it("has no password-setting calls: those routes are closed or not served (SDK >= 4.9, #647)", () => {
+  const api = membersApi("/v1/users", vi.fn()) as unknown as Record<
+    string,
+    unknown
+  >;
+  expect(api.resetPassword).toBeUndefined();
+  expect(api.temporaryPassword).toBeUndefined();
 });

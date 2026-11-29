@@ -31,8 +31,6 @@ function fakeApi(): MembersApi {
     remove: ok,
     resend: ok,
     cancelInvite: ok,
-    resetPassword: ok,
-    temporaryPassword: ok,
   } as unknown as MembersApi;
 }
 

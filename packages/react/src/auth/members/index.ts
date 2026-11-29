@@ -30,6 +30,5 @@ export type {
   MembersFetch,
   MemberStatus,
   RoleOption,
-  TemporaryPassword,
   WriteOptions,
 } from "./members-api";

@@ -72,11 +72,6 @@ function fakeApi(overrides: Partial<MembersApi> = {}): MembersApi {
     remove: vi.fn(async () => ({ removed: true })),
     resend: vi.fn(async () => ({ sent: true })),
     cancelInvite: vi.fn(async () => ({ cancelled: true })),
-    resetPassword: vi.fn(async () => ({ sent: true })),
-    temporaryPassword: vi.fn(async () => ({
-      temporary_password: "Tmp-Pass-9xQ!",
-      expires_in_days: 7,
-    })),
     ...overrides,
   };
 }
@@ -296,30 +291,16 @@ describe("row actions", () => {
     );
   });
 
-  it("sends a reset email to an email account, and a temporary password for a no-email account", async () => {
-    const { user, api } = await renderBlock();
-    await user.click(
-      row("s-ravi").getByRole("button", { name: "Send password reset" }),
-    );
-    await waitFor(() =>
-      expect(api.resetPassword).toHaveBeenCalledWith("s-ravi", {
-        idempotencyKey: expect.any(String),
-      }),
-    );
-    expect(
-      row("s-ravi").queryByRole("button", { name: "Temporary password" }),
-    ).toBeNull();
-
-    await user.click(
-      row("s-pick").getByRole("button", { name: "Temporary password" }),
-    );
-    await waitFor(() => expect(api.temporaryPassword).toHaveBeenCalled());
-    expect((await screen.findByTestId("members-secret")).textContent).toContain(
-      "Tmp-Pass-9xQ!",
-    );
-    expect(
-      row("s-pick").queryByRole("button", { name: "Send password reset" }),
-    ).toBeNull();
+  it("offers no password reset or temporary password control (closed routes, #647)", async () => {
+    await renderBlock();
+    for (const sub of ["s-ravi", "s-pick"]) {
+      expect(
+        row(sub).queryByRole("button", { name: "Send password reset" }),
+      ).toBeNull();
+      expect(
+        row(sub).queryByRole("button", { name: "Temporary password" }),
+      ).toBeNull();
+    }
   });
 
   it("says the change may have been made when the outcome is unknown, and offers a refresh", async () => {

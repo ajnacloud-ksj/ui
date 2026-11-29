@@ -15,7 +15,7 @@ export interface Member {
   status: MemberStatus;
   invited_by?: string | null;
   invited_at?: string | null;
-  /** A Login ID account with no email (the admin can issue a temporary password). */
+  /** A Login ID account with no email (its invite returns a one-time temporary password). */
   no_email?: boolean;
 }
 
@@ -54,11 +54,6 @@ export interface InviteResult {
   /** For a no-email invite only: shown once, never stored. */
   login_id?: string;
   temporary_password?: string;
-}
-
-export interface TemporaryPassword {
-  temporary_password: string;
-  expires_in_days: number;
 }
 
 export interface ListQuery {
@@ -209,14 +204,6 @@ export interface MembersApi {
     sub: string,
     options?: WriteOptions,
   ): Promise<{ cancelled: boolean; account_deleted?: boolean }>;
-  resetPassword(
-    sub: string,
-    options?: WriteOptions,
-  ): Promise<{ sent: boolean }>;
-  temporaryPassword(
-    sub: string,
-    options?: WriteOptions,
-  ): Promise<TemporaryPassword>;
 }
 
 export type MembersFetch = (
@@ -331,14 +318,5 @@ export function membersApi(
       send("POST", path(sub, "/resend-invitation"), undefined, options),
     cancelInvite: (sub, options) =>
       send("POST", path(sub, "/cancel-invite"), undefined, options),
-    resetPassword: (sub, options) =>
-      send("POST", path(sub, "/reset-password"), undefined, options),
-    temporaryPassword: (sub, options) =>
-      send<TemporaryPassword>(
-        "POST",
-        path(sub, "/temporary-password"),
-        undefined,
-        options,
-      ),
   };
 }
