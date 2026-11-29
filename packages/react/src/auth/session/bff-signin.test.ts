@@ -124,9 +124,22 @@ describe("the start URL", () => {
     expect(url.searchParams.get("return")).toBe("/items/7");
     expect(Number(session.get(bff.AUTO_STARTED_KEY))).toBeGreaterThan(0);
     expect(session.get(bff.AUTO_START_COUNT_KEY)).toMatch(/^\d+:1$/);
-    bff.beginBffLogin({ returnTo: "/items/7" });
-    expect(Number(session.get(bff.AUTO_STARTED_KEY))).toBeGreaterThan(0);
-    expect(session.has(bff.AUTO_START_COUNT_KEY)).toBe(false);
+    // The click is on the NEXT page load (the first start sent this page away).
+    const { bff: next } = await load();
+    next.beginBffLogin({ returnTo: "/items/7" });
+    expect(Number(session.get(next.AUTO_STARTED_KEY))).toBeGreaterThan(0);
+    expect(session.has(next.AUTO_START_COUNT_KEY)).toBe(false);
+  });
+
+  it("starts at most once per page: a second start on the same page does nothing", async () => {
+    const { bff } = await load();
+    bff.beginBffLogin({ auto: true, returnTo: "/items/7" });
+    const count = session.get(bff.AUTO_START_COUNT_KEY);
+    bff.beginBffLogin({ auto: true, returnTo: "/items/8" });
+    bff.beginBffLogin({ returnTo: "/items/9" });
+    expect(assigned).toHaveLength(1);
+    expect(session.get(bff.AUTO_START_COUNT_KEY)).toBe(count);
+    expect(bff.signInStartBegan()).toBe(true);
   });
 
   it.each([
@@ -365,9 +378,11 @@ describe("signInDecision (the route guard, nobody signed in)", () => {
   });
 
   it("stops after MAX_AUTO_STARTS automatic starts, even when /auth/me signs in between", async () => {
-    const { bff } = await load();
+    let { bff } = await load();
     for (let i = 0; i < bff.MAX_AUTO_STARTS; i += 1) {
       bff.beginBffLogin({ auto: true });
+      // Each start leaves the page: the return is a NEW page load (sessionStorage carries over).
+      ({ bff } = await load());
       await bff.bootSession(); // back with a session: the "returned" mark clears, the count stays
     }
     expect(bff.signInDecision(false)).toMatchObject({

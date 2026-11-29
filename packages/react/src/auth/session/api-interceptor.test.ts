@@ -217,6 +217,35 @@ describe("a 401", () => {
     expect(store.sessionUser()).toBeNull();
   });
 
+  it("from parallel calls makes ONE start, counted once, and keeps the user", async () => {
+    statuses = [401, 401];
+    refreshStatus = 401;
+    const api = await load();
+    const store = await import("./session-store");
+    store.setSessionUser({
+      user_id: "u-1",
+      username: "pat@example.com",
+      email: "pat@example.com",
+      role: "admin",
+      tenant_id: "acme",
+      company_name: null,
+    });
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, String(v)),
+      removeItem: (k: string) => void kept.delete(k),
+    });
+    const results = await Promise.allSettled([
+      api.get("/items"),
+      api.get("/other"),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(assigned).toEqual([START]);
+    expect(kept.get("bff_auto_sign_in_count")).toMatch(/^\d+:1$/);
+    expect(store.sessionUser()).not.toBeNull();
+  });
+
   it("while signing out starts nothing (the sign-out owns the navigation)", async () => {
     statuses = [401];
     const api = await load();
