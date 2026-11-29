@@ -34,9 +34,7 @@ Use it inside the app's own layout. The block holds **no rules**: the app's back
 - **Role:** a role picker on each row, with the roles the app declares. A refused change goes back to the old role and shows the reason.
 - **Suspend** (a reason is required), **Restore** and **Remove** (asks first) act on this app only. The person's other apps are not affected.
 - **Resend** and **Cancel invite** show only while the person is invited.
-- **Password help:**
-  - an email account gets **Send password reset**, a code email;
-  - a no-email account gets **Temporary password**, shown once and never stored. Admins never choose a password.
+- **Passwords:** the block has no password controls. A person resets their own password on the sign-in page, and an admin never chooses or resets a member's password from an app (the app routes are closed, ajna-cloud-sdk #647). Inviting a no-email (Login ID) person shows its one-time temporary password once, never stored.
 - **Errors:** each server code shows one plain message. "The change may have been made" comes with a **Refresh** button.
 - People who cannot manage members see the list with no actions.
 

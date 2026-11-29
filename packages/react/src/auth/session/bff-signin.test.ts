@@ -505,4 +505,44 @@ describe("signOutBffSession", () => {
     await vi.advanceTimersByTimeAsync(bff.SIGN_OUT_WAIT_MS);
     await expect(done).resolves.toMatch(/^https:\/\/acme\.example\.test\//);
   });
+
+  it("goes to the logout's next when it is the org portal (SDK 4.10.0)", async () => {
+    const next =
+      "https://acme.example.test/api/v1/portal/logout?return_to=https%3A%2F%2Facme.example.test%2F";
+    replies[LOGOUT] = () => json({ ok: true, next });
+    const { bff } = await load();
+    await expect(bff.signOutBffSession()).resolves.toBe(next);
+  });
+
+  it.each([
+    ["no next", () => json({ ok: true })],
+    [
+      "another host of the zone",
+      () => json({ ok: true, next: "https://other.example.test/logout" }),
+    ],
+    [
+      "another site",
+      () => json({ ok: true, next: "https://evil.example/logout" }),
+    ],
+    [
+      "an http next",
+      () => json({ ok: true, next: "http://acme.example.test/logout" }),
+    ],
+    ["a next that is not a URL", () => json({ ok: true, next: "not a url" })],
+    [
+      "a failed logout",
+      () => json({ ok: true, next: "https://acme.example.test/x" }, 500),
+    ],
+    ["a body that is not JSON", () => new Response("nope", { status: 200 })],
+    ["an unreachable backend", () => Promise.reject(new TypeError("network"))],
+  ])("for %s, goes to the org portal and still signs out", async (_, reply) => {
+    replies[LOGOUT] = reply as () => Response | Promise<Response>;
+    const { bff, sessionStore } = await load();
+    await bff.bootSession();
+    await expect(bff.signOutBffSession()).resolves.toBe(
+      "https://acme.example.test/?signed_out=acme.myapp.example.test",
+    );
+    expect(sessionStore.sessionUser()).toBeNull();
+    expect(bff.signedOutRecently()).toBe(true);
+  });
 });

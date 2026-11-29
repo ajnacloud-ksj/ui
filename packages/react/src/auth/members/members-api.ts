@@ -15,7 +15,7 @@ export interface Member {
   status: MemberStatus;
   invited_by?: string | null;
   invited_at?: string | null;
-  /** A Login ID account with no email (the admin can issue a temporary password). */
+  /** A Login ID account with no email (its invite returns a one-time temporary password). */
   no_email?: boolean;
 }
 
@@ -35,6 +35,8 @@ export interface MembersCapabilities {
   invites_enabled: boolean;
   is_org_admin: boolean;
   roles: RoleOption[];
+  /** ajna-cloud-sdk 4.10.0: which disable/enable verbs the stack serves (member-actions.ts). */
+  member_actions?: "h3" | "legacy";
 }
 
 export type InviteBody =
@@ -52,11 +54,6 @@ export interface InviteResult {
   /** For a no-email invite only: shown once, never stored. */
   login_id?: string;
   temporary_password?: string;
-}
-
-export interface TemporaryPassword {
-  temporary_password: string;
-  expires_in_days: number;
 }
 
 export interface ListQuery {
@@ -197,20 +194,16 @@ export interface MembersApi {
     role?: string,
     options?: WriteOptions,
   ): Promise<{ status: MemberStatus; role?: string }>;
+  /** The "legacy" disable (the app's own user pool); "h3" uses suspend. See member-actions.ts. */
+  lock(sub: string, options?: WriteOptions): Promise<unknown>;
+  /** The "legacy" enable; "h3" uses restore. */
+  unlock(sub: string, options?: WriteOptions): Promise<unknown>;
   remove(sub: string, options?: WriteOptions): Promise<{ removed: boolean }>;
   resend(sub: string, options?: WriteOptions): Promise<{ sent: boolean }>;
   cancelInvite(
     sub: string,
     options?: WriteOptions,
   ): Promise<{ cancelled: boolean; account_deleted?: boolean }>;
-  resetPassword(
-    sub: string,
-    options?: WriteOptions,
-  ): Promise<{ sent: boolean }>;
-  temporaryPassword(
-    sub: string,
-    options?: WriteOptions,
-  ): Promise<TemporaryPassword>;
 }
 
 export type MembersFetch = (
@@ -318,19 +311,12 @@ export function membersApi(
         role === undefined ? undefined : { role },
         options,
       ),
+    lock: (sub, options) => send("POST", path(sub, "/lock"), {}, options),
+    unlock: (sub, options) => send("POST", path(sub, "/unlock"), {}, options),
     remove: (sub, options) => send("DELETE", path(sub), undefined, options),
     resend: (sub, options) =>
       send("POST", path(sub, "/resend-invitation"), undefined, options),
     cancelInvite: (sub, options) =>
       send("POST", path(sub, "/cancel-invite"), undefined, options),
-    resetPassword: (sub, options) =>
-      send("POST", path(sub, "/reset-password"), undefined, options),
-    temporaryPassword: (sub, options) =>
-      send<TemporaryPassword>(
-        "POST",
-        path(sub, "/temporary-password"),
-        undefined,
-        options,
-      ),
   };
 }

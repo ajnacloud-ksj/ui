@@ -97,14 +97,14 @@ function memoryApi(): MembersApi {
       members = members.filter((m) => m.sub !== sub);
       return { removed: true };
     },
+    // The "legacy" verbs (member_actions "legacy"); "h3" stacks use suspend / restore.
+    lock: () => ok({}),
+    unlock: () => ok({}),
     resend: () => ok({ sent: true }),
     cancelInvite: async (sub) => {
       members = members.filter((m) => m.sub !== sub);
       return { cancelled: true };
     },
-    resetPassword: () => ok({ sent: true }),
-    temporaryPassword: () =>
-      ok({ temporary_password: "Example-Only-2!", expires_in_days: 7 }),
   };
 }
 

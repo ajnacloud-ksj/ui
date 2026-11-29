@@ -15,6 +15,7 @@ import {
 import { cookieModeAvailable, cookieModeHeaders } from "./cookie-session";
 import { enforceIdleTimeout } from "./idle-timeout";
 import { isLeaving, setSessionUser } from "./session-store";
+import { acceptedSignInUrl, isSignInRequired } from "./sign-in-required";
 
 /**
  * The session part of the app's axios client. Install it ONCE, before the app's own response
@@ -23,9 +24,13 @@ import { isLeaving, setSessionUser } from "./session-store";
  * - request: on a call to the app's own API, `X-Ajna-Session: cookie` and, on a write, the
  *   `X-Ajna-CSRF` echo. The cookies go with it (`withCredentials`). No Authorization header,
  *   ever: the page holds no token.
- * - 401: ONE `refreshBffSession()` and a replay. A refused refresh, or a second 401, starts the
- *   BFF sign-in for this page (`beginBffLogin`), unless the loop guard holds. A refresh that
- *   could not reach the backend (5xx, network) only fails the call: the next one tries again.
+ * - 401 SIGN_IN_REQUIRED (no credential at all, ajna-cloud-sdk 4.10.0): no refresh (there is no
+ *   session to refresh); the BFF sign-in for this page starts at once, through the same loop
+ *   guard. The page goes to its own start; see sign-in-required.ts for `sign_in_url`.
+ * - any other 401: ONE `refreshBffSession()` and a replay. A refused refresh, or a second 401,
+ *   starts the BFF sign-in for this page (`beginBffLogin`), unless the loop guard holds. A
+ *   refresh that could not reach the backend (5xx, network) only fails the call: the next one
+ *   tries again.
  *
  * The rejected error is the original AxiosError, so the app's own error mapping still sees it.
  */
@@ -130,6 +135,18 @@ export function installSessionInterceptors(instance: AxiosInstance): void {
         !targetsOwnApi(config) ||
         isNoRefreshPath(url)
       ) {
+        throw error;
+      }
+      const body: unknown = error.response.data;
+      if (isSignInRequired(401, body)) {
+        const raw = (body as { sign_in_url?: unknown }).sign_in_url;
+        if (raw !== undefined && !acceptedSignInUrl(raw)) {
+          // Not this page's own start: never followed. The page's own start is used instead.
+          console.warn(
+            "Sign-in: the backend's sign_in_url is not this page's own start",
+          );
+        }
+        startSignInAgain();
         throw error;
       }
       // An idle-expired session is never refreshed (ajna-app-ui-template#21); neither is one

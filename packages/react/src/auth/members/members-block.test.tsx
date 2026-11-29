@@ -19,6 +19,7 @@ const CAPS: MembersCapabilities = {
     { id: "user", label: "User" },
     { id: "admin", label: "Admin" },
   ],
+  member_actions: "h3",
 };
 
 const MEMBERS: Member[] = [
@@ -66,14 +67,11 @@ function fakeApi(overrides: Partial<MembersApi> = {}): MembersApi {
     changeRole: vi.fn(async () => ({ changed: true })),
     suspend: vi.fn(async () => ({ status: "suspended" as const })),
     restore: vi.fn(async () => ({ status: "active" as const })),
+    lock: vi.fn(async () => ({})),
+    unlock: vi.fn(async () => ({})),
     remove: vi.fn(async () => ({ removed: true })),
     resend: vi.fn(async () => ({ sent: true })),
     cancelInvite: vi.fn(async () => ({ cancelled: true })),
-    resetPassword: vi.fn(async () => ({ sent: true })),
-    temporaryPassword: vi.fn(async () => ({
-      temporary_password: "Tmp-Pass-9xQ!",
-      expires_in_days: 7,
-    })),
     ...overrides,
   };
 }
@@ -293,30 +291,16 @@ describe("row actions", () => {
     );
   });
 
-  it("sends a reset email to an email account, and a temporary password for a no-email account", async () => {
-    const { user, api } = await renderBlock();
-    await user.click(
-      row("s-ravi").getByRole("button", { name: "Send password reset" }),
-    );
-    await waitFor(() =>
-      expect(api.resetPassword).toHaveBeenCalledWith("s-ravi", {
-        idempotencyKey: expect.any(String),
-      }),
-    );
-    expect(
-      row("s-ravi").queryByRole("button", { name: "Temporary password" }),
-    ).toBeNull();
-
-    await user.click(
-      row("s-pick").getByRole("button", { name: "Temporary password" }),
-    );
-    await waitFor(() => expect(api.temporaryPassword).toHaveBeenCalled());
-    expect((await screen.findByTestId("members-secret")).textContent).toContain(
-      "Tmp-Pass-9xQ!",
-    );
-    expect(
-      row("s-pick").queryByRole("button", { name: "Send password reset" }),
-    ).toBeNull();
+  it("offers no password reset or temporary password control (closed routes, #647)", async () => {
+    await renderBlock();
+    for (const sub of ["s-ravi", "s-pick"]) {
+      expect(
+        row(sub).queryByRole("button", { name: "Send password reset" }),
+      ).toBeNull();
+      expect(
+        row(sub).queryByRole("button", { name: "Temporary password" }),
+      ).toBeNull();
+    }
   });
 
   it("says the change may have been made when the outcome is unknown, and offers a refresh", async () => {
@@ -346,4 +330,65 @@ describe("row actions", () => {
     expect(row("s-ravi").queryByRole("button")).toBeNull();
     expect(row("s-ravi").queryByRole("combobox")).toBeNull();
   });
+});
+
+describe("disable and enable follow member_actions (SDK 4.10.0)", () => {
+  it("on a legacy stack, Suspend locks and Restore unlocks", async () => {
+    const api = fakeApi({
+      capabilities: vi.fn(async () => ({
+        ...CAPS,
+        member_actions: "legacy" as const,
+      })),
+    });
+    const { user } = await renderBlock(api);
+    await user.click(row("s-ravi").getByRole("button", { name: "Suspend" }));
+    await user.type(screen.getByLabelText("Reason"), "Left the team");
+    await user.click(screen.getByTestId("members-suspend-submit"));
+    await waitFor(() =>
+      expect(api.lock).toHaveBeenCalledWith("s-ravi", {
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(api.suspend).not.toHaveBeenCalled();
+    await user.click(row("s-susp").getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(api.unlock).toHaveBeenCalledWith("s-susp", {
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(api.restore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["unknown", "h4"],
+  ])(
+    "with a %s value, disables both and says why, never guessing",
+    async (_, value) => {
+      const api = fakeApi({
+        capabilities: vi.fn(async () => ({
+          ...CAPS,
+          member_actions: value as MembersCapabilities["member_actions"],
+        })),
+      });
+      await renderBlock(api);
+      expect(
+        screen.getByTestId("members-actions-unavailable").textContent,
+      ).toContain("could not tell which member actions");
+      expect(
+        (
+          row("s-ravi").getByRole("button", {
+            name: "Suspend",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        (
+          row("s-susp").getByRole("button", {
+            name: "Restore",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+    },
+  );
 });

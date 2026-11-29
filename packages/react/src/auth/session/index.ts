@@ -29,6 +29,7 @@ export { appApiBase, resolveApiBase } from "./api-base";
 export {
   AUTH_ERROR_PARAM,
   beginBffLogin,
+  bffStartBase,
   bffStartUrl,
   bootSession,
   currentPath,
@@ -38,6 +39,7 @@ export {
   purgeBrowserTokens,
   refreshBffSession,
   signInDecision,
+  signInStartBegan,
   signOutBffSession,
   type IBffStartOptions,
   type TBffRefreshResult,
@@ -66,6 +68,14 @@ export { RequireSession, SignInGate } from "./sign-in-gate";
 
 // The axios client's session part.
 export { installSessionInterceptors } from "./api-interceptor";
+
+// The backend's SDK 4.10.0 answers: the 401 SIGN_IN_REQUIRED, and the logout's `next`.
+export {
+  SIGN_IN_REQUIRED_CODE,
+  acceptedSignInUrl,
+  isSignInRequired,
+} from "./sign-in-required";
+export { logoutNextUrl } from "./logout-next";
 
 // The portal (sign-in and sign-out destination).
 export { portalSignOutUrl, resolvePortalUrl } from "./portal-url";
