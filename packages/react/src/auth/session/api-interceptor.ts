@@ -9,6 +9,7 @@ import {
   currentPath,
   refreshBffSession,
   signedOutRecently,
+  signInStartBegan,
   signInStopReason,
 } from "./bff-signin";
 import { cookieModeAvailable, cookieModeHeaders } from "./cookie-session";
@@ -78,10 +79,19 @@ function targetsOwnApi(config: InternalAxiosRequestConfig): boolean {
 /**
  * The session is over (a 401 that one refresh could not fix): start the BFF sign-in for this
  * page. The page leaves, so the user is not cleared first. Not while signing out, after an idle
- * sign-out or a sign-out in another tab: those own the navigation.
+ * sign-out or a sign-out in another tab: those own the navigation. Not when this page already
+ * started the sign-in: parallel calls that all get a 401 make ONE start (a second one would count
+ * again toward MAX_AUTO_STARTS, or read the first start's mark as "came back without a session"
+ * and drop the user while the page leaves).
  */
 function startSignInAgain(): void {
-  if (isLeaving() || enforceIdleTimeout() || signedOutRecently()) return;
+  if (
+    isLeaving() ||
+    signInStartBegan() ||
+    enforceIdleTimeout() ||
+    signedOutRecently()
+  )
+    return;
   // The loop guard holds (for example: /auth/me accepts the session but data calls keep getting
   // a 401): drop the user, so the route guard shows why instead of starting again.
   if (signInStopReason()) {
