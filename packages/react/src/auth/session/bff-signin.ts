@@ -212,11 +212,6 @@ export function isBareAppHost(
   return classifyHost(hostname, configuredAppHost()).kind === "app";
 }
 
-/**
- * Start the sign-in: a top-level navigation to the backend. Throws a user-readable Error when
- * this page cannot use it (the bare app host, or a cross-origin API). Never falls back to a
- * browser token exchange.
- */
 /** Set when this page has started the sign-in: the page is leaving, so a second start waits. */
 let startBegan = false;
 
@@ -225,7 +220,15 @@ export function signInStartBegan(): boolean {
   return startBegan;
 }
 
+/**
+ * Start the sign-in: a top-level navigation to the backend. Throws a user-readable Error when
+ * this page cannot use it (the bare app host, or a cross-origin API). Never falls back to a
+ * browser token exchange. At most ONCE per page: the first start sends the page away, so a
+ * second one (parallel 401s, the route guard and the API client together, a click during a
+ * burst) would only assign the location again and spend MAX_AUTO_STARTS for nothing.
+ */
 export function beginBffLogin(options: IBffStartOptions = {}): void {
+  if (startBegan) return;
   if (isBareAppHost()) throw new Error(ORG_ADDRESS_MESSAGE);
   const url = bffStartUrl(options);
   if (!url) throw new Error(NO_SAME_ORIGIN_MESSAGE);
