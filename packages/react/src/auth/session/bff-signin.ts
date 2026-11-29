@@ -1,3 +1,4 @@
+import { sessionConfig } from "./config";
 import { cookieModeHeaders, cookieModeUrl } from "./cookie-session";
 import {
   clearIdleState,
@@ -214,10 +215,15 @@ export function bffStartUrl(options: IBffStartOptions = {}): string | null {
   return url.toString();
 }
 
-/** Is this page the app's shared (bare) host? The cockpit has no callback for it (#159). */
+/**
+ * Is this page the app's shared (bare) host? The cockpit has no callback for it (#159). Never on
+ * the platform sign-in host (`configureAppSession({ signInHost: true })`): the portal's own
+ * `<org>.<zone>` host has the bare-host SHAPE, but it is the door it signs in on.
+ */
 export function isBareAppHost(
   hostname: string = window.location.hostname,
 ): boolean {
+  if (sessionConfig().signInHost) return false;
   return classifyHost(hostname, configuredAppHost()).kind === "app";
 }
 

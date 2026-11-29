@@ -39,6 +39,12 @@ export function stubSessionEnv(name: keyof typeof KEYS, value: string): void {
   applyAll();
 }
 
+/** The sign-in host setting (the portal); not a VITE_* name. */
+export function stubSignInHost(on: boolean): void {
+  state.draft = { ...state.draft, signInHost: on };
+  applyAll();
+}
+
 export function resetSessionEnv(): void {
   state.draft = { fallbackPortalHost: TEST_FALLBACK_PORTAL_HOST };
   applyAll();

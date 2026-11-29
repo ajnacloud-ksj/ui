@@ -56,7 +56,9 @@ configureAppSession({
 });
 ```
 
-The session throws if it is used before this call (a wiring fault, never a silent default). `axios` is an optional peer, needed only for `installSessionInterceptors`. See `src/session/README.md` for the flows.
+The session throws if it is used before this call (a wiring fault, never a silent default).
+
+The platform sign-in host (the org portal) also passes `signInHost: true`. Its own `<org>.<zone>` host has the shape of an app's bare host, but it is the door it signs in on, so the session starts the BFF sign-in there instead of refusing. Every app leaves it unset (`false`). `axios` is an optional peer, needed only for `installSessionInterceptors`. See `src/session/README.md` for the flows.
 
 ## `./members`
 

@@ -10,6 +10,7 @@ import {
   configureFreshSession,
   resetSessionEnv,
   stubSessionEnv,
+  stubSignInHost,
 } from "./testing/env";
 
 const APP = "https://myapp.example.test";
@@ -544,5 +545,51 @@ describe("signOutBffSession", () => {
     );
     expect(sessionStore.sessionUser()).toBeNull();
     expect(bff.signedOutRecently()).toBe(true);
+  });
+});
+
+// ── the platform sign-in host (the org portal) ─────────────────────────────────────────────
+// The portal's own <org>.<zone> host has the bare-host SHAPE (one label longer than the zone).
+describe("the sign-in host (configureAppSession signInHost)", () => {
+  const ORG = "https://acme.example.test";
+
+  beforeEach(() => {
+    stubPage(ORG, "/apps");
+    stubSessionEnv("VITE_API_URL", `${ORG}/api/v1`);
+    replies[`${ORG}/api/v1/auth/me`] = () => json(USER);
+  });
+
+  it("an app on that host shape refuses the sign-in: it is a bare app host", async () => {
+    stubSignInHost(false);
+    const { bff } = await load();
+    expect(bff.isBareAppHost()).toBe(true);
+    expect(() => bff.beginBffLogin()).toThrow(/organisation's address/);
+    expect(bff.signInDecision(false)).toMatchObject({ kind: "unavailable" });
+  });
+
+  it("the sign-in host starts its own BFF sign-in, once, on its own origin", async () => {
+    stubSignInHost(true);
+    const { bff } = await load();
+    expect(bff.isBareAppHost()).toBe(false);
+    expect(bff.signInDecision(false)).toEqual({ kind: "start" });
+    bff.beginBffLogin({ auto: true, returnTo: "/apps" });
+    bff.beginBffLogin({ auto: true, returnTo: "/apps" });
+    expect(assigned).toEqual([`${ORG}/api/v1/auth/oidc/start?return=%2Fapps`]);
+  });
+
+  it("the sign-in host boots its session from /me (never skipped as a bare host)", async () => {
+    stubSignInHost(true);
+    const { bff } = await load();
+    await bff.bootSession();
+    expect(calledUrls()).toContain(`${ORG}/api/v1/auth/me`);
+    expect(bff.lastBootResult()).not.toBe("skipped");
+  });
+
+  it("the sign-in host keeps the same-origin rule: a cross-origin API cannot start", async () => {
+    stubSignInHost(true);
+    stubSessionEnv("VITE_API_URL", "https://api.other.test/api/v1");
+    const { bff } = await load();
+    expect(() => bff.beginBffLogin()).toThrow(/own address/);
+    expect(assigned).toEqual([]);
   });
 });
