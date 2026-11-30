@@ -436,15 +436,11 @@
     "prepack": "pnpm build"
   },
   "peerDependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1167.0",
     "axios": "^1.7.0",
     "react": "^18.2.0 || ^19.0.0",
     "react-dom": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
-    "@aws-sdk/client-cognito-identity-provider": {
-      "optional": true
-    },
     "axios": {
       "optional": true
     }
@@ -463,13 +459,11 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@aws-sdk/client-cognito-identity-provider": "3.1167.0",
     "@playwright/test": "^1.64.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "amazon-cognito-identity-js": "6.3.22",
     "autoprefixer": "^10.4.21",
     "axios": "^1.13.2",
     "jsdom": "^29.1.1",

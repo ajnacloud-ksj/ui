@@ -1,451 +1,313 @@
-// @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { NO_EMAIL_DOMAIN } from "./login-id";
 import {
   createSignIn,
-  type SessionClient,
-  SessionError,
-  type SignInConfig,
+  type SignInDeps,
+  type StepPath,
+  type StepReply,
+  type StepsClient,
 } from "./machine";
-import { FakeCognito, type FakePoolOptions } from "./testing/fake-cognito";
 
-const POOL_ID = "ap-south-1_FakePool9";
-const CLIENT_ID = "fakeclient123";
-const NOW = new Date(Date.UTC(2026, 10, 26, 5, 4, 3));
+const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+const URI = `otpauth://totp/Acme:ann%40acme.test?secret=${SECRET}&issuer=Acme`;
+const REQUEST = "req_" + "a".repeat(32);
 
-function setup(
-  opts: Partial<FakePoolOptions> = {},
-  extra: Partial<SignInConfig> = {},
-) {
-  const cognito = new FakeCognito({
-    poolId: POOL_ID,
-    clientId: CLIENT_ID,
-    users: {
-      "ravi@example.com": { password: "Correct-Horse-9" },
-      "totp@example.com": { password: "Correct-Horse-9", totp: true },
-      "invited@example.com": {
-        password: "Temp-Pass-123",
-        status: "FORCE_CHANGE_PASSWORD",
-      },
-      "blocked@example.com": { password: "Correct-Horse-9", blocked: true },
-      [`picker07.acme@${NO_EMAIL_DOMAIN}`]: {
-        password: "Correct-Horse-9",
-        noEmail: true,
-      },
-      "reset@example.com": { password: "Correct-Horse-9", resetRequired: true },
-    },
-    ...opts,
-  });
-  const posted: unknown[] = [];
-  const session: SessionClient = {
-    postSession: vi.fn(async (tokens) => {
-      posted.push(tokens);
-      return { next: "/v1/oidc/authorize/continue?request=r1" };
-    }),
-  };
-  const machine = createSignIn({
-    config: {
-      poolId: POOL_ID,
-      clientId: CLIENT_ID,
-      orgSlug: "acme",
-      issuer: "Acme",
-      ...extra,
-    },
-    transport: cognito,
-    session,
-    now: () => NOW,
-  });
-  return { cognito, machine, session, posted };
+type Call = { step: StepPath; body: Record<string, unknown> };
+
+/** The steps routes, scripted: each call takes the next answer for its step. */
+class FakeSteps implements StepsClient {
+  readonly calls: Call[] = [];
+  private readonly script = new Map<StepPath, StepReply[]>();
+
+  on(step: StepPath, ...replies: StepReply[]): this {
+    this.script.set(step, [...(this.script.get(step) ?? []), ...replies]);
+    return this;
+  }
+
+  async post(
+    step: StepPath,
+    body: Record<string, unknown>,
+  ): Promise<StepReply> {
+    this.calls.push({ step, body });
+    const next = this.script.get(step)?.shift();
+    if (!next) throw new Error(`unexpected call: ${step}`);
+    return next;
+  }
 }
 
-describe("password step", () => {
-  it("signs in with SRP and hands the tokens to the backend once", async () => {
-    const { machine, posted, cognito } = setup();
-    const result = await machine.submitPassword(
-      "ravi@example.com",
-      "Correct-Horse-9",
-    );
-    expect(result.error).toBeUndefined();
-    expect(result.state).toEqual({
+const ok = (body: Record<string, unknown>): StepReply => ({ ok: true, body });
+const no = (status: number, code: string, orgs = []): StepReply => ({
+  ok: false,
+  status,
+  code,
+  orgs,
+});
+
+function machine(steps: FakeSteps, extra: Partial<SignInDeps> = {}) {
+  return createSignIn({ config: { orgSlug: "acme" }, steps, ...extra });
+}
+
+describe("the sign-in steps", () => {
+  it("password, then the code, then done", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "totp" }))
+      .on("totp", ok({ step: "done", next: "/home" }));
+    const m = machine(steps);
+    expect((await m.submitPassword("Ann@Acme.test", "pw-1")).state).toEqual({
+      step: "totp",
+    });
+    expect((await m.submitTotp(" 123456 ")).state).toEqual({
       step: "done",
-      next: "/v1/oidc/authorize/continue?request=r1",
+      next: "/home",
     });
-    expect(posted).toEqual([
+    expect(steps.calls).toEqual([
       {
-        id_token: "id.ravi@example.com",
-        access_token: "access.ravi@example.com",
-        refresh_token: "refresh.ravi@example.com",
+        step: "password",
+        body: { username: "ann@acme.test", password: "pw-1" },
       },
+      { step: "totp", body: { code: "123456" } },
     ]);
-    // The password itself is never sent to Cognito, only SRP values.
-    expect(JSON.stringify(cognito.calls)).not.toContain("Correct-Horse-9");
   });
 
-  it("keeps no token in the state it returns", async () => {
-    const { machine } = setup();
-    const result = await machine.submitPassword(
-      "ravi@example.com",
-      "Correct-Horse-9",
-    );
-    expect(JSON.stringify(result.state)).not.toMatch(/access\.|refresh\.|id\./);
-  });
-
-  it("sends SRP_A as A in hex, the USER_ID_FOR_SRP and the clock's TIMESTAMP", async () => {
-    const { machine, cognito } = setup();
-    await machine.submitPassword("ravi@example.com", "Correct-Horse-9");
-    const init = cognito.calls[0]!;
-    expect(init.operation).toBe("InitiateAuth");
-    expect(init.input).toMatchObject({
-      AuthFlow: "USER_SRP_AUTH",
-      ClientId: CLIENT_ID,
+  it("an invite: new password, then the authenticator (secret from mfa-setup/begin), then done", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "new_password", password_policy: null }))
+      .on("new-password", ok({ step: "mfa_setup" }))
+      .on(
+        "mfa-setup/begin",
+        ok({ step: "mfa_setup", secret: SECRET, otpauth_uri: URI }),
+      )
+      .on("mfa-setup/verify", ok({ step: "done", next: "/" }));
+    const m = machine(steps);
+    await m.submitPassword("ann@acme.test", "temporary-1");
+    expect((await m.submitNewPassword("a-new-long-password-1")).state).toEqual({
+      step: "mfa_setup",
+      otpauthUri: URI,
+      secret: SECRET,
     });
-    expect((init.input.AuthParameters as Record<string, string>).SRP_A).toMatch(
-      /^[0-9a-f]+$/,
-    );
-    const verifier = cognito.calls[1]!;
-    expect(verifier.input).toMatchObject({
-      ChallengeName: "PASSWORD_VERIFIER",
-      ClientId: CLIENT_ID,
-      ChallengeResponses: {
-        USERNAME: "uid-ravi@example.com",
-        TIMESTAMP: "Thu Nov 26 05:04:03 UTC 2026",
+    expect((await m.submitMfaSetupCode("654321")).state).toEqual({
+      step: "done",
+      next: "/",
+    });
+    expect(steps.calls.map((c) => c.step)).toEqual([
+      "password",
+      "new-password",
+      "mfa-setup/begin",
+      "mfa-setup/verify",
+    ]);
+    expect(steps.calls[3]?.body).toEqual({ code: "654321" });
+  });
+
+  it.each([
+    [{ step: "mfa_setup", secret: "not base32!", otpauth_uri: URI }],
+    [
+      {
+        step: "mfa_setup",
+        secret: SECRET,
+        otpauth_uri: "https://evil.example/",
       },
-    });
+    ],
+  ])("refuses a bad authenticator answer %j", async (begin) => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "mfa_setup" }))
+      .on("mfa-setup/begin", ok(begin));
+    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    expect(r).toEqual({ state: { step: "password" }, error: "unavailable" });
   });
 
-  it("gives one code for a wrong password and an unknown user, and stays on the step", async () => {
-    const { machine } = setup();
-    const wrong = await machine.submitPassword(
-      "ravi@example.com",
-      "nope-nope-1",
+  it("never follows an unsafe next", async () => {
+    const steps = new FakeSteps().on(
+      "password",
+      ok({ step: "done", next: "//evil.example" }),
     );
-    const unknown = await machine.submitPassword(
-      "nobody@example.com",
-      "nope-nope-1",
+    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    expect(r.error).toBe("unavailable");
+    expect(r.state.step).toBe("password");
+  });
+
+  it("sends the pending request, and drops it once the backend says it expired", async () => {
+    const steps = new FakeSteps().on(
+      "password",
+      no(400, "request_expired"),
+      ok({ step: "totp" }),
     );
-    expect(wrong).toEqual({
+    const m = machine(steps, { config: { orgSlug: "acme", request: REQUEST } });
+    expect(await m.submitPassword("ann@acme.test", "pw")).toEqual({
       state: { step: "password" },
-      error: "invalid_credentials",
+      error: "request_expired",
     });
-    expect(unknown).toEqual(wrong);
+    await m.submitPassword("ann@acme.test", "pw");
+    expect(steps.calls[0]?.body.request).toBe(REQUEST);
+    expect(steps.calls[1]?.body).not.toHaveProperty("request");
   });
 
-  it("shows SIGN_IN_BLOCKED for a threat-protection block", async () => {
-    const { machine, session } = setup();
-    const result = await machine.submitPassword(
-      "blocked@example.com",
-      "Correct-Horse-9",
+  it("ignores a malformed request id", async () => {
+    const steps = new FakeSteps().on("password", ok({ step: "totp" }));
+    await machine(steps, {
+      config: { orgSlug: null, request: "../x" },
+    }).submitPassword("ann@acme.test", "pw");
+    expect(steps.calls[0]?.body).not.toHaveProperty("request");
+  });
+
+  it("passes a provider risk script's data to OUR backend only", async () => {
+    const steps = new FakeSteps().on("password", ok({ step: "totp" }));
+    await machine(steps, {
+      userContextData: (u) => `data-for-${u}`,
+    }).submitPassword("ann@acme.test", "pw");
+    expect(steps.calls[0]?.body.user_context_data).toBe(
+      "data-for-ann@acme.test",
     );
-    expect(result.error).toBe("SIGN_IN_BLOCKED");
-    expect(session.postSession).not.toHaveBeenCalled();
   });
 
-  it("expands a bare Login ID with the page's org", async () => {
-    const { machine, cognito } = setup();
-    const result = await machine.submitPassword("picker07", "Correct-Horse-9");
-    expect(result.state.step).toBe("done");
-    expect(
-      (cognito.calls[0]!.input.AuthParameters as Record<string, string>)
-        .USERNAME,
-    ).toBe(`picker07.acme@${NO_EMAIL_DOMAIN}`);
+  it("expands a Login ID with the page's org, and refuses one without an org before any call", async () => {
+    const steps = new FakeSteps().on("password", ok({ step: "totp" }));
+    await machine(steps).submitPassword("ann", "pw");
+    expect(steps.calls[0]?.body.username).toMatch(/^ann\.acme@/);
+    const none = new FakeSteps();
+    const r = await createSignIn({
+      config: { orgSlug: null },
+      steps: none,
+    }).submitPassword("ann", "pw");
+    expect(r.error).toBe("login_id_needs_org");
+    expect(none.calls).toEqual([]);
   });
 
-  it("refuses a bare Login ID without an org context, before any Cognito call", async () => {
-    const { machine, cognito } = setup({}, { orgSlug: null });
-    const result = await machine.submitPassword("picker07", "Correct-Horse-9");
-    expect(result.error).toBe("login_id_needs_org");
-    expect(cognito.calls).toHaveLength(0);
+  it("checks a code's shape and the step before any call", async () => {
+    const steps = new FakeSteps();
+    const m = machine(steps);
+    expect((await m.submitTotp("123456")).error).toBe("session_expired");
+    expect((await m.submitMfaSetupCode("123456")).error).toBe(
+      "session_expired",
+    );
+    expect((await m.submitNewPassword("x")).error).toBe("session_expired");
+    expect(steps.calls).toEqual([]);
+    steps.on("password", ok({ step: "totp" }));
+    await m.submitPassword("ann@acme.test", "pw");
+    expect((await m.submitTotp("12345")).error).toBe("code_mismatch");
+    expect(steps.calls).toHaveLength(1);
+  });
+
+  it("keeps no token and no provider session in its state", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "totp", session: "provider-session" }))
+      .on("totp", ok({ step: "done", next: "/", user: { sub: "s1" } }));
+    const m = machine(steps);
+    await m.submitPassword("ann@acme.test", "pw");
+    await m.submitTotp("123456");
+    expect(JSON.stringify(m.state)).not.toMatch(/session|token|pw/);
   });
 });
 
-describe("TOTP step", () => {
-  it("asks for the code, refuses a wrong one, accepts the right one", async () => {
-    const { machine } = setup();
-    expect(
-      (await machine.submitPassword("totp@example.com", "Correct-Horse-9"))
-        .state.step,
-    ).toBe("totp");
-    expect(await machine.submitTotp("000000")).toEqual({
+describe("the backend's refusals", () => {
+  it.each([
+    ["invalid_credentials", "password"],
+    ["rate_limited", "password"],
+    ["step_in_progress", "password"],
+    ["unavailable", "password"],
+  ])("%s keeps the page where it is", async (code, step) => {
+    const steps = new FakeSteps().on("password", no(400, code));
+    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    expect(r).toEqual({ state: { step }, error: code });
+  });
+
+  it.each(["session_expired", "mfa_reset_required", "MEMBERSHIP_SUSPENDED"])(
+    "%s ends the flow: back to the password",
+    async (code) => {
+      const steps = new FakeSteps()
+        .on("password", ok({ step: "totp" }))
+        .on("totp", no(403, code));
+      const m = machine(steps);
+      await m.submitPassword("ann@acme.test", "pw");
+      expect(await m.submitTotp("123456")).toEqual({
+        state: { step: "password" },
+        error: code,
+      });
+    },
+  );
+
+  it("a wrong code stays on the code step", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "totp" }))
+      .on("totp", no(400, "code_mismatch"));
+    const m = machine(steps);
+    await m.submitPassword("ann@acme.test", "pw");
+    expect(await m.submitTotp("123456")).toEqual({
       state: { step: "totp" },
       error: "code_mismatch",
     });
   });
 
-  it("finishes the sign-in with the right code", async () => {
-    const { machine, cognito } = setup();
-    await machine.submitPassword("totp@example.com", "Correct-Horse-9");
-    const result = await machine.submitTotp("123456");
-    expect(result.state.step).toBe("done");
-    expect(cognito.calls.at(-1)!.input).toMatchObject({
-      ChallengeName: "SOFTWARE_TOKEN_MFA",
-      ChallengeResponses: {
-        USERNAME: "uid-totp@example.com",
-        SOFTWARE_TOKEN_MFA_CODE: "123456",
+  it("not a member: the org doors the backend gave", async () => {
+    const orgs = [
+      {
+        slug: "globex",
+        display_name: "Globex",
+        door: "https://globex.example.test/",
       },
+    ];
+    const steps = new FakeSteps().on("password", {
+      ok: false,
+      status: 403,
+      code: "not_org_member",
+      orgs,
     });
+    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    expect(r.state).toEqual({ step: "not_member", orgs });
   });
 
-  it("goes back to the password step when the challenge session has expired", async () => {
-    const { machine, cognito } = setup();
-    await machine.submitPassword("totp@example.com", "Correct-Horse-9");
-    await machine.submitTotp("000000"); // the fake drops a used session
-    const result = await machine.submitTotp("123456");
-    expect(result).toEqual({
-      state: { step: "password" },
-      error: "session_expired",
-    });
-    expect(cognito.calls.length).toBeGreaterThan(0);
-  });
-
-  it("refuses a code that is not 6 digits without calling Cognito", async () => {
-    const { machine, cognito } = setup();
-    await machine.submitPassword("totp@example.com", "Correct-Horse-9");
-    const before = cognito.calls.length;
-    expect((await machine.submitTotp("12ab")).error).toBe("code_mismatch");
-    expect(cognito.calls.length).toBe(before);
-  });
-});
-
-describe("MFA setup at sign-in (pool MFA ON)", () => {
-  it("shows an otpauth URI with the secret and the issuer, then finishes after a right code", async () => {
-    const { machine, cognito } = setup({ mfa: "ON" });
-    const shown = await machine.submitPassword(
-      "ravi@example.com",
-      "Correct-Horse-9",
-    );
-    expect(shown.state).toMatchObject({
-      step: "mfa_setup",
-      secret: "JBSWY3DPEHPK3PXP",
-    });
-    const uri = new URL((shown.state as { otpauthUri: string }).otpauthUri);
-    expect(uri.protocol).toBe("otpauth:");
-    expect(uri.searchParams.get("secret")).toBe("JBSWY3DPEHPK3PXP");
-    expect(uri.searchParams.get("issuer")).toBe("Acme");
-    expect(uri.host).toBe("totp");
-    expect(decodeURIComponent(uri.pathname)).toBe("/Acme:ravi@example.com");
-
-    expect((await machine.submitMfaSetupCode("000000")).error).toBe(
-      "code_mismatch",
-    );
-    const done = await machine.submitMfaSetupCode("123456");
-    expect(done.state.step).toBe("done");
-    expect(cognito.user("ravi@example.com")?.totp).toBe(true);
-  });
-});
-
-describe("first sign-in from an invite (NEW_PASSWORD_REQUIRED)", () => {
-  it("asks for a new password and refuses a weak one", async () => {
-    const { machine } = setup();
+  it("an unknown code is shown as unavailable", async () => {
+    const steps = new FakeSteps().on("password", no(400, "SOMETHING_NEW"));
     expect(
-      (await machine.submitPassword("invited@example.com", "Temp-Pass-123"))
-        .state.step,
-    ).toBe("new_password");
-    expect(await machine.submitNewPassword("short")).toEqual({
-      state: { step: "new_password" },
-      error: "password_policy",
-    });
-  });
-
-  it("finishes, or continues to MFA setup when the pool requires it", async () => {
-    const optional = setup();
-    await optional.machine.submitPassword(
-      "invited@example.com",
-      "Temp-Pass-123",
-    );
-    expect(
-      (await optional.machine.submitNewPassword("A-Strong-Pass-1")).state.step,
-    ).toBe("done");
-
-    const required = setup({ mfa: "ON" });
-    await required.machine.submitPassword(
-      "invited@example.com",
-      "Temp-Pass-123",
-    );
-    expect(
-      (await required.machine.submitNewPassword("A-Strong-Pass-1")).state.step,
-    ).toBe("mfa_setup");
-  });
-});
-
-describe("forgot password", () => {
-  it("answers the same way for a known and an unknown account", async () => {
-    const known = await setup().machine.startForgot("ravi@example.com");
-    const unknown = await setup().machine.startForgot("nobody@example.com");
-    expect(known).toEqual({ state: { step: "forgot_code" } });
-    expect(unknown).toEqual(known);
-  });
-
-  it("sets the new password with the emailed code, then returns to the password step", async () => {
-    const { machine, cognito } = setup();
-    await machine.startForgot("ravi@example.com");
-    expect(
-      (await machine.confirmForgot("111111", "A-New-Pass-123")).error,
-    ).toBe("code_mismatch");
-    const result = await machine.confirmForgot("654321", "A-New-Pass-123");
-    expect(result).toEqual({
-      state: { step: "password", notice: "password_reset" },
-    });
-    expect(cognito.user("ravi@example.com")?.password).toBe("A-New-Pass-123");
-  });
-});
-
-describe("the hand-over to the backend", () => {
-  it("shows the person's own orgs when they are not a member of this one", async () => {
-    const { machine, session } = setup();
-    vi.mocked(session.postSession).mockRejectedValueOnce(
-      new SessionError("not_org_member", [
-        {
-          slug: "beta",
-          display_name: "Beta",
-          door: "https://beta.example.test",
-        },
-      ]),
-    );
-    const result = await machine.submitPassword(
-      "ravi@example.com",
-      "Correct-Horse-9",
-    );
-    expect(result.state).toEqual({
-      step: "not_member",
-      orgs: [
-        {
-          slug: "beta",
-          display_name: "Beta",
-          door: "https://beta.example.test",
-        },
-      ],
-    });
-  });
-
-  it("passes a suspended account's code through and stays on the password step", async () => {
-    const { machine, session } = setup();
-    vi.mocked(session.postSession).mockRejectedValueOnce(
-      new SessionError("MEMBERSHIP_SUSPENDED"),
-    );
-    expect(
-      await machine.submitPassword("ravi@example.com", "Correct-Horse-9"),
-    ).toEqual({
-      state: { step: "password" },
-      error: "MEMBERSHIP_SUSPENDED",
-    });
-  });
-
-  it("maps an unexpected backend failure to unavailable", async () => {
-    const { machine, session } = setup();
-    vi.mocked(session.postSession).mockRejectedValueOnce(new Error("boom"));
-    expect(
-      (await machine.submitPassword("ravi@example.com", "Correct-Horse-9"))
-        .error,
+      (await machine(steps).submitPassword("ann@acme.test", "pw")).error,
     ).toBe("unavailable");
   });
 });
 
-describe("UserContextData (threat protection)", () => {
-  it("is added to every Cognito call when a collector gives one", async () => {
-    const cognito = new FakeCognito({
-      poolId: POOL_ID,
-      clientId: CLIENT_ID,
-      users: {
-        "totp@example.com": { password: "Correct-Horse-9", totp: true },
-      },
+describe("forgot password", () => {
+  it("asks for a code, then sets the password with it", async () => {
+    const steps = new FakeSteps()
+      .on("forgot", ok({ step: "forgot_code" }))
+      .on(
+        "forgot/confirm",
+        no(400, "code_mismatch"),
+        ok({ step: "password", notice: "password_reset" }),
+      );
+    const m = machine(steps);
+    expect((await m.startForgot("Ann@Acme.test")).state).toEqual({
+      step: "forgot_code",
     });
-    const machine = createSignIn({
-      config: {
-        poolId: POOL_ID,
-        clientId: CLIENT_ID,
-        orgSlug: "acme",
-        issuer: "Acme",
-      },
-      transport: cognito,
-      session: { postSession: async () => ({ next: "/" }) },
-      now: () => NOW,
-      userContextData: (username) => `encoded-for-${username}`,
-    });
-    await machine.submitPassword("totp@example.com", "Correct-Horse-9");
-    await machine.submitTotp("123456");
-    for (const call of cognito.calls) {
-      expect(call.input.UserContextData).toEqual({
-        EncodedData: "encoded-for-totp@example.com",
-      });
-    }
-  });
-
-  it("is left out when there is no collector (sign-in still works)", async () => {
-    const { machine, cognito } = setup();
-    await machine.submitPassword("ravi@example.com", "Correct-Horse-9");
-    for (const call of cognito.calls)
-      expect(call.input).not.toHaveProperty("UserContextData");
-  });
-});
-
-describe("review fixes (plant-ea, ui#1)", () => {
-  it("M1: forgot password answers the same for a no-email account as for any other", async () => {
-    const noEmail = await setup().machine.startForgot("picker07");
-    const known = await setup().machine.startForgot("ravi@example.com");
-    expect(noEmail).toEqual({ state: { step: "forgot_code" } });
-    expect(noEmail).toEqual(known);
-  });
-
-  it("M1: forgot password shows only a throttle, or an outage for a network failure", async () => {
-    const throttled = setup();
-    vi.spyOn(throttled.cognito, "send").mockRejectedValueOnce(
-      Object.assign(new Error("Attempt limit exceeded"), {
-        name: "LimitExceededException",
-      }),
-    );
     expect(
-      (await throttled.machine.startForgot("ravi@example.com")).error,
-    ).toBe("rate_limited");
-
-    const offline = setup();
-    vi.spyOn(offline.cognito, "send").mockRejectedValueOnce(
-      new TypeError("Failed to fetch"),
-    );
-    expect((await offline.machine.startForgot("ravi@example.com")).error).toBe(
-      "unavailable",
-    );
-
-    const internal = setup();
-    vi.spyOn(internal.cognito, "send").mockRejectedValueOnce(
-      Object.assign(new Error("x"), { name: "InternalErrorException" }),
-    );
-    expect(await internal.machine.startForgot("ravi@example.com")).toEqual({
-      state: { step: "forgot_code" },
+      (await m.confirmForgot("11111111", "a-new-long-password-1")).error,
+    ).toBe("code_mismatch");
+    expect(
+      (await m.confirmForgot(" 22222222 ", "a-new-long-password-1")).state,
+    ).toEqual({
+      step: "password",
+      notice: "password_reset",
+    });
+    expect(steps.calls[0]?.body).toEqual({ username: "ann@acme.test" });
+    expect(steps.calls[2]?.body).toEqual({
+      username: "ann@acme.test",
+      code: "22222222",
+      password: "a-new-long-password-1",
     });
   });
 
-  it("M2: a reset-required account gets the same answer as a wrong password", async () => {
-    const { machine } = setup();
-    const reset = await machine.submitPassword(
-      "reset@example.com",
-      "anything-1",
-    );
-    const wrong = await machine.submitPassword(
-      "ravi@example.com",
-      "nope-nope-1",
-    );
-    expect(reset).toEqual(wrong);
-    expect(reset.error).toBe("invalid_credentials");
-  });
-
-  it("LOW: revokes the refresh token when the hand-over fails", async () => {
-    const { machine, session, cognito } = setup();
-    vi.mocked(session.postSession).mockRejectedValueOnce(
-      new SessionError("MEMBERSHIP_SUSPENDED"),
-    );
-    await machine.submitPassword("ravi@example.com", "Correct-Horse-9");
-    expect(cognito.revoked).toEqual(["refresh.ravi@example.com"]);
-    const revoke = cognito.calls.find((c) => c.operation === "RevokeToken");
-    expect(revoke?.input).toEqual({
-      Token: "refresh.ravi@example.com",
-      ClientId: CLIENT_ID,
+  it("a throttle stays on the password page; confirm needs the code step", async () => {
+    const steps = new FakeSteps().on("forgot", no(429, "rate_limited"));
+    const m = machine(steps);
+    expect(await m.startForgot("ann@acme.test")).toEqual({
+      state: { step: "password" },
+      error: "rate_limited",
     });
+    expect((await m.confirmForgot("1", "x")).error).toBe("session_expired");
   });
 
-  it("LOW: does not revoke after a successful hand-over", async () => {
-    const { machine, cognito } = setup();
-    await machine.submitPassword("ravi@example.com", "Correct-Horse-9");
-    expect(cognito.revoked).toEqual([]);
+  it("back to the password forgets the reset", async () => {
+    const steps = new FakeSteps().on("forgot", ok({ step: "forgot_code" }));
+    const m = machine(steps);
+    await m.startForgot("ann@acme.test");
+    expect(m.backToPassword().state).toEqual({ step: "password" });
+    expect((await m.confirmForgot("1", "x")).error).toBe("session_expired");
   });
 });

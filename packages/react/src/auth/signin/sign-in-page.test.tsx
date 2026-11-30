@@ -7,13 +7,10 @@ import type { SignInMachine, SignInState, StepResult } from "./machine";
 import { noticeFromReason, SignInPage } from "./sign-in-page";
 
 const CONFIG: AuthConfig = {
-  poolId: "ap-south-1_TESTPOOL0",
-  region: "ap-south-1",
-  clientId: "testclient0",
   doorZone: "example.test",
   apiBase: "",
   forgotPassword: true,
-  mfaMode: "OPTIONAL",
+  mfaMode: "ON",
   orgSlug: "acme",
   passwordPolicy: {
     minLength: 8,
@@ -28,7 +25,7 @@ const CONFIG: AuthConfig = {
     logoUrl: null,
     primaryColor: null,
   },
-  collectorUrl: null,
+  collector: null,
   bundleVersion: "test",
 };
 
@@ -89,14 +86,14 @@ describe("password step", () => {
     );
   });
 
-  it("explains a threat-protection block", async () => {
+  it("tells a person whose authenticator was reset to ask the administrator", async () => {
     const { user, queue } = renderPage();
-    queue({ state: { step: "password" }, error: "SIGN_IN_BLOCKED" });
+    queue({ state: { step: "password" }, error: "mfa_reset_required" });
     await user.type(screen.getByTestId("signin-email"), "x@example.com");
     await user.type(screen.getByTestId("signin-password"), "Correct-Horse-9");
     await user.click(screen.getByTestId("signin-submit"));
     expect((await screen.findByTestId("signin-error")).textContent).toMatch(
-      /blocked.*Reset your password/,
+      /authenticator.*administrator/,
     );
   });
 
@@ -203,9 +200,15 @@ describe("first sign-in (new password)", () => {
     );
   });
 
-  it("shows the pool's password rules", () => {
+  it("shows the backend's password rules", () => {
     renderPage({ step: "new_password" });
     expect(screen.getByText(/at least 8 characters/)).toBeTruthy();
+  });
+
+  it("shows no invented rule when the backend cannot read them", () => {
+    renderPage({ step: "new_password" }, { ...CONFIG, passwordPolicy: null });
+    expect(screen.queryByText(/at least/)).toBeNull();
+    expect(screen.getByText(/meets your organisation's rules/)).toBeTruthy();
   });
 });
 

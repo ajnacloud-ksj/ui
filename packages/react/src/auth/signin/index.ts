@@ -1,18 +1,16 @@
-export { awsTransport } from "./cognito/aws-transport";
-export type { AuthErrorCode } from "./cognito/errors";
-export { AUTH_ERROR_CODES, toAuthErrorCode } from "./cognito/errors";
-export type { CognitoOperation, CognitoTransport } from "./cognito/transport";
 export type {
   AuthConfig,
+  Collector,
   ConfigPins,
   FetchLike,
   MfaMode,
-  SessionClientOptions,
+  PasswordPolicy,
+  StepsClientOptions,
 } from "./http";
 export {
   ConfigError,
   fetchAuthConfig,
-  httpSessionClient,
+  httpStepsClient,
   parseAuthConfig,
   safeNextPath,
 } from "./http";
@@ -21,15 +19,16 @@ export { expandLoginId, LoginIdError, NO_EMAIL_DOMAIN } from "./login-id";
 export type {
   FlowErrorCode,
   OrgLink,
-  SessionClient,
-  SessionErrorCode,
-  SessionTokens,
   SignInConfig,
   SignInDeps,
   SignInMachine,
   SignInState,
+  StepErrorCode,
+  StepPath,
+  StepReply,
   StepResult,
+  StepsClient,
 } from "./machine";
-export { createSignIn, SessionError } from "./machine";
+export { createSignIn, STEP_ERROR_CODES } from "./machine";
 export type { SignInNotice, SignInPageProps } from "./sign-in-page";
 export { noticeFromReason, SignInPage } from "./sign-in-page";
