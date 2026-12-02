@@ -2,18 +2,24 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  fakeAuthenticatorSecret,
+  fakeOneTimeCode,
+  fakeOtpauthUri,
+  fakePassword,
+} from "../testing/fakes";
 import type { AuthConfig } from "./http";
 import type { SignInMachine, SignInState, StepResult } from "./machine";
 import { noticeFromReason, SignInPage } from "./sign-in-page";
 
+// Credential-shaped values are generated at run time, never written here (testing/fakes.ts).
+const PASSWORD = fakePassword();
+
 const CONFIG: AuthConfig = {
-  poolId: "ap-south-1_TESTPOOL0",
-  region: "ap-south-1",
-  clientId: "testclient0",
   doorZone: "example.test",
   apiBase: "",
   forgotPassword: true,
-  mfaMode: "OPTIONAL",
+  mfaMode: "ON",
   orgSlug: "acme",
   passwordPolicy: {
     minLength: 8,
@@ -28,7 +34,7 @@ const CONFIG: AuthConfig = {
     logoUrl: null,
     primaryColor: null,
   },
-  collectorUrl: null,
+  collector: null,
   bundleVersion: "test",
 };
 
@@ -62,19 +68,21 @@ function fakeMachine(initial: SignInState = { step: "password" }) {
 function renderPage(initial?: SignInState, config: AuthConfig = CONFIG) {
   const fake = fakeMachine(initial);
   const onDone = vi.fn();
-  render(<SignInPage config={config} machine={fake.machine} onDone={onDone} />);
-  return { ...fake, onDone, user: userEvent.setup() };
+  const view = render(
+    <SignInPage config={config} machine={fake.machine} onDone={onDone} />,
+  );
+  return { ...fake, onDone, user: userEvent.setup(), unmount: view.unmount };
 }
 
 describe("password step", () => {
   it("submits the login ID and password to the machine", async () => {
     const { user, machine } = renderPage();
     await user.type(screen.getByTestId("signin-email"), "ravi@example.com");
-    await user.type(screen.getByTestId("signin-password"), "Correct-Horse-9");
+    await user.type(screen.getByTestId("signin-password"), PASSWORD);
     await user.click(screen.getByTestId("signin-submit"));
     expect(machine.submitPassword).toHaveBeenCalledWith(
       "ravi@example.com",
-      "Correct-Horse-9",
+      PASSWORD,
     );
   });
 
@@ -89,14 +97,14 @@ describe("password step", () => {
     );
   });
 
-  it("explains a threat-protection block", async () => {
+  it("tells a person whose authenticator was reset to ask the administrator", async () => {
     const { user, queue } = renderPage();
-    queue({ state: { step: "password" }, error: "SIGN_IN_BLOCKED" });
+    queue({ state: { step: "password" }, error: "mfa_reset_required" });
     await user.type(screen.getByTestId("signin-email"), "x@example.com");
-    await user.type(screen.getByTestId("signin-password"), "Correct-Horse-9");
+    await user.type(screen.getByTestId("signin-password"), PASSWORD);
     await user.click(screen.getByTestId("signin-submit"));
     expect((await screen.findByTestId("signin-error")).textContent).toMatch(
-      /blocked.*Reset your password/,
+      /authenticator.*administrator/,
     );
   });
 
@@ -161,40 +169,39 @@ describe("branding", () => {
 
 describe("TOTP step", () => {
   it("asks for the six-digit code and sends it", async () => {
+    const code = fakeOneTimeCode();
     const { user, machine } = renderPage({ step: "totp" });
     const field = screen.getByTestId("signin-totp");
     const first = field.querySelector("input")!;
     await user.click(first);
-    await user.keyboard("123456");
+    await user.keyboard(code);
     await user.click(screen.getByTestId("signin-submit"));
-    expect(machine.submitTotp).toHaveBeenCalledWith("123456");
+    expect(machine.submitTotp).toHaveBeenCalledWith(code);
   });
 });
 
 describe("MFA setup", () => {
   it("shows a QR code and the secret as text", () => {
+    const secret = fakeAuthenticatorSecret();
     renderPage({
       step: "mfa_setup",
-      otpauthUri: "otpauth://totp/Acme:r?secret=JBSWY3DPEHPK3PXP&issuer=Acme",
-      secret: "JBSWY3DPEHPK3PXP",
+      otpauthUri: fakeOtpauthUri(secret),
+      secret,
     });
     expect(
       screen.getByTestId("signin-mfa-qr").querySelector("svg"),
     ).not.toBeNull();
-    expect(screen.getByText("JBSWY3DPEHPK3PXP")).toBeTruthy();
+    expect(screen.getByText(secret)).toBeTruthy();
   });
 });
 
 describe("first sign-in (new password)", () => {
   it("refuses two different passwords without calling the machine", async () => {
     const { user, machine } = renderPage({ step: "new_password" });
-    await user.type(
-      screen.getByTestId("signin-new-password"),
-      "A-Strong-Pass-1",
-    );
+    await user.type(screen.getByTestId("signin-new-password"), fakePassword());
     await user.type(
       screen.getByTestId("signin-new-password-again"),
-      "A-Strong-Pass-2",
+      fakePassword(),
     );
     await user.click(screen.getByTestId("signin-submit"));
     expect(machine.submitNewPassword).not.toHaveBeenCalled();
@@ -203,9 +210,15 @@ describe("first sign-in (new password)", () => {
     );
   });
 
-  it("shows the pool's password rules", () => {
+  it("shows the backend's password rules", () => {
     renderPage({ step: "new_password" });
     expect(screen.getByText(/at least 8 characters/)).toBeTruthy();
+  });
+
+  it("shows no invented rule when the backend cannot read them", () => {
+    renderPage({ step: "new_password" }, { ...CONFIG, passwordPolicy: null });
+    expect(screen.queryByText(/at least/)).toBeNull();
+    expect(screen.getByText(/meets your organisation's rules/)).toBeTruthy();
   });
 });
 
@@ -249,7 +262,7 @@ describe("done", () => {
       state: { step: "done", next: "/v1/oidc/authorize/continue?request=r1" },
     });
     await user.type(screen.getByTestId("signin-email"), "ravi@example.com");
-    await user.type(screen.getByTestId("signin-password"), "Correct-Horse-9");
+    await user.type(screen.getByTestId("signin-password"), PASSWORD);
     await user.click(screen.getByTestId("signin-submit"));
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith(
@@ -261,18 +274,94 @@ describe("done", () => {
 });
 
 describe("secrets never reach the page or the console", () => {
-  it("does not log the password", async () => {
-    const logs = vi.spyOn(console, "log");
-    const errors = vi.spyOn(console, "error");
-    const { user } = renderPage();
-    await user.type(screen.getByTestId("signin-email"), "ravi@example.com");
-    await user.type(screen.getByTestId("signin-password"), "Correct-Horse-9");
-    await user.click(screen.getByTestId("signin-submit"));
-    const all = [...logs.mock.calls, ...errors.mock.calls]
+  const LEVELS = ["log", "info", "warn", "error", "debug"] as const;
+
+  function consoleText(spies: ReturnType<typeof vi.spyOn>[]): string {
+    return spies
+      .flatMap((spy) => spy.mock.calls)
       .flat()
       .map(String)
       .join(" ");
-    expect(all).not.toContain("Correct-Horse-9");
+  }
+
+  it("logs no password, no one-time code and no authenticator secret", async () => {
+    const code = fakeOneTimeCode();
+    const secret = fakeAuthenticatorSecret();
+    const spies = LEVELS.map((level) => vi.spyOn(console, level));
+    try {
+      // The password step.
+      const first = renderPage();
+      await first.user.type(
+        screen.getByTestId("signin-email"),
+        "ravi@example.com",
+      );
+      await first.user.type(screen.getByTestId("signin-password"), PASSWORD);
+      await first.user.click(screen.getByTestId("signin-submit"));
+      first.unmount();
+      // The one-time code step.
+      const second = renderPage({ step: "totp" });
+      await second.user.click(
+        screen.getByTestId("signin-totp").querySelector("input")!,
+      );
+      await second.user.keyboard(code);
+      await second.user.click(screen.getByTestId("signin-submit"));
+      expect(second.machine.submitTotp).toHaveBeenCalledWith(code);
+      second.unmount();
+      // The authenticator set-up step shows its secret on the page, never in the console.
+      renderPage({
+        step: "mfa_setup",
+        otpauthUri: fakeOtpauthUri(secret),
+        secret,
+      });
+      expect(screen.getByText(secret)).toBeTruthy();
+      const all = consoleText(spies);
+      for (const value of [PASSWORD, code, secret])
+        expect(all).not.toContain(value);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+});
+
+describe("the default machine (no machine prop)", () => {
+  const REQUEST_ID = "req_" + "a1B2c3D4e5F6g7H8";
+
+  async function signInWith(request: string | null) {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(JSON.stringify({ step: "totp" }), { status: 200 }),
+      );
+    try {
+      render(
+        <SignInPage
+          config={{ ...CONFIG, apiBase: "/api" }}
+          request={request}
+          onDone={vi.fn()}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.type(screen.getByTestId("signin-email"), "ann@acme.test");
+      await user.type(screen.getByTestId("signin-password"), PASSWORD);
+      await user.click(screen.getByTestId("signin-submit"));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      const [url, init] = fetchSpy.mock.calls[0] ?? [];
+      return { url: String(url), init, body: JSON.parse(String(init?.body)) };
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  }
+
+  it("posts the password step to the host's route with the pending request", async () => {
+    const { url, init, body } = await signInWith(REQUEST_ID);
+    expect(url).toBe("/api/v1/auth/signin/password");
+    expect(init?.method).toBe("POST");
+    expect(body.request).toBe(REQUEST_ID);
+  });
+
+  it("sends no request when the page continues none", async () => {
+    const { body } = await signInWith(null);
+    expect(body).not.toHaveProperty("request");
   });
 });
 
@@ -349,5 +438,64 @@ describe("noticeFromReason", () => {
     [null, null],
   ] as const)("maps %j to %j by literal match only", (reason, expected) => {
     expect(noticeFromReason(reason)).toBe(expected);
+  });
+});
+
+describe("a new machine", () => {
+  it("starts from the new machine's state, not the old one's", () => {
+    const first = fakeMachine({ step: "totp" });
+    const onDone = vi.fn();
+    const { rerender } = render(
+      <SignInPage config={CONFIG} machine={first.machine} onDone={onDone} />,
+    );
+    expect(screen.getByTestId("signin-totp")).toBeTruthy();
+    const second = fakeMachine({ step: "password" });
+    rerender(
+      <SignInPage config={CONFIG} machine={second.machine} onDone={onDone} />,
+    );
+    expect(screen.queryByTestId("signin-totp")).toBeNull();
+    expect(screen.getByTestId("signin-password")).toBeTruthy();
+  });
+});
+
+describe("the provider risk script", () => {
+  it("a throwing collector never breaks the sign-in", async () => {
+    const g = globalThis as { AmazonCognitoAdvancedSecurityData?: unknown };
+    g.AmazonCognitoAdvancedSecurityData = {
+      getData: () => {
+        throw new Error("collector broke");
+      },
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(JSON.stringify({ step: "totp" }), { status: 200 }),
+      );
+    try {
+      render(
+        <SignInPage
+          config={{
+            ...CONFIG,
+            collector: {
+              url: "https://amazon-cognito-assets.ap-south-1.amazoncognito.com/amazon-cognito-advanced-security-data.min.js",
+              poolId: "ap-south-1_TESTPOOL0",
+              clientId: "abc123",
+            },
+          }}
+          onDone={vi.fn()}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.type(screen.getByTestId("signin-email"), "ann@acme.test");
+      await user.type(screen.getByTestId("signin-password"), PASSWORD);
+      await user.click(screen.getByTestId("signin-submit"));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+      expect(body).not.toHaveProperty("user_context_data");
+      expect(await screen.findByTestId("signin-totp")).toBeTruthy();
+    } finally {
+      fetchSpy.mockRestore();
+      delete g.AmazonCognitoAdvancedSecurityData;
+    }
   });
 });

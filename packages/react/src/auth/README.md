@@ -6,40 +6,40 @@ The Ajna platform sign-in, the app session and the Members block. They ship insi
 - no design component imports from this folder (`auth-boundary.test.ts` fails otherwise);
 - the three subpath exports are the only public surface: nothing here is in the root `@ajnacloud/ui` entry.
 
-| Import                  | Who uses it                                                    | What it is                                                                                                                   |
-| ----------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `@ajnacloud/ui/signin`  | the platform sign-in host only (the portal; later the cockpit) | Secure Remote Password (SRP) against Amazon Cognito in the browser, and the sign-in screens                                  |
-| `@ajnacloud/ui/session` | every app UI                                                   | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
-| `@ajnacloud/ui/members` | an app's own user-management screen                            | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
+| Import                  | Who uses it                                                  | What it is                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `@ajnacloud/ui/signin`  | the platform sign-in hosts only (the portal and the cockpit) | the sign-in screens, on the host's own steps routes (`POST /v1/auth/signin/*`); no identity-provider code                    |
+| `@ajnacloud/ui/session` | every app UI                                                 | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
+| `@ajnacloud/ui/members` | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
 
-**Optional peers:** `@aws-sdk/client-cognito-identity-provider` (only `./signin` imports it) and `axios` (only the `./session` interceptor). An app that does not sign in installs neither, and its bundle does not change.
+**Optional peer:** `axios` (only the `./session` interceptor). The package has no identity-provider SDK: `./signin` talks only to the host's own backend.
 
 Consumers pin an **exact** version in `package.json` and the lockfile, so a new version never arrives silently.
 
 ## `./signin`
 
-- **The password never leaves the browser.** Only SRP values go to Cognito (`USER_SRP_AUTH`). Nothing goes to our backend except the final tokens. They are handed over once to `POST /v1/auth/session`, which sets HttpOnly cookies. They are never stored in `localStorage` or `sessionStorage`.
-- **Every sign-in step is on our page:** password, the authenticator code (TOTP), MFA setup with a QR code, the first sign-in from an invite (new password), forgot password, a blocked sign-in (`SIGN_IN_BLOCKED`), and "not a member of this organisation".
+- **One flow for every provider.** The page posts each step to the host's own backend (`POST /v1/auth/signin/password`, `/totp`, `/mfa-setup/begin`, `/mfa-setup/verify`, `/new-password`, `/forgot`, `/forgot/confirm`). The backend's login brick talks to the identity provider: Cognito in the cloud, Keycloak locally and on-prem. The browser never talks to a provider, and the page is the same on both.
+- **The page holds no token and no provider session.** The state between steps is the backend's, behind an HttpOnly cookie. The last step sets the session cookies. Nothing is stored in `localStorage` or `sessionStorage`. The page sends the password over same-origin TLS to its own backend only.
+- **Every sign-in step is on our page:** password, the authenticator code (TOTP), MFA setup with a QR code (only right after an invite's new password; otherwise the answer is `mfa_reset_required`), the first sign-in from an invite (new password), forgot password, and "not a member of this organisation". A double submit answers `step_in_progress`; an expired pending request answers `request_expired`.
 - **No-email accounts** sign in with a Login ID. On the org's page the person types only the handle, and the page adds `.<org>@users.invalid`.
-- **The configuration comes at run time** from `GET /v1/auth/config` and is validated against build-time pins. The source holds no pool id, client id, endpoint or secret.
+- **The configuration comes at run time** from `GET /v1/auth/config` and is validated against build-time pins. It names no provider. The source holds no pool id, client id, endpoint or secret.
 
 ```tsx
 import { fetchAuthConfig, SignInPage } from "@ajnacloud/ui/signin";
 
-const config = await fetchAuthConfig({
-  poolIds,
-  logoHosts,
-  doorZone,
-  apiBase: "/api",
-});
-<SignInPage config={config} onDone={(next) => window.location.assign(next)} />;
+const config = await fetchAuthConfig({ logoHosts, doorZone, apiBase: "/api" });
+<SignInPage
+  config={config}
+  request={new URLSearchParams(location.search).get("request")}
+  onDone={(next) => window.location.assign(next)}
+/>;
 ```
 
 The host must:
 
 - add `node_modules/@ajnacloud/ui/dist/**/*.js` to Tailwind `content`, next to `@ajnacloud/ui`;
-- allow `https://cognito-idp.<region>.amazonaws.com` in the CSP `connect-src`;
-- load the Cognito advanced-security collector only when `config.collectorUrl` is set.
+- keep the CSP `connect-src` to `'self'` (the page calls only its own backend);
+- only where Cognito threat protection is used: pin its pool in `collectorPoolIds`, allow that one script in the CSP `script-src` (`https://amazon-cognito-assets.<region>.amazoncognito.com`, the exact host of `config.collector.url`), and load it only when `config.collector` is set. Its data goes to the host's backend, never to Cognito from the browser. If the script throws, the page signs in without its data.
 
 ## `./session`
 
@@ -67,7 +67,6 @@ Disable and enable follow `member_actions` from `GET /v1/users/me/capabilities` 
 ## Tests
 
 - `pnpm --filter @ajnacloud/ui test` runs these with the design components' tests.
-  - The SRP maths is checked byte for byte against `amazon-cognito-identity-js` (a test-only dev dependency) and against an independent SRP server.
-  - The state machine runs against `signin/testing/fake-cognito.ts`, an in-memory pool that checks the SRP signature.
+  - The state machine runs against a scripted fake of the steps routes (`machine.test.ts`); the HTTP client and the config parser are tested against the SDK's answer shapes (`http.test.ts`).
   - `auth-boundary.test.ts` keeps the folder separable.
-- `pnpm test:package` packs `@ajnacloud/ui` and fails if a test file, the fake pool, the reference library or the session test helper would ship, or if the root entry reaches this folder or the AWS SDK.
+- `pnpm test:package` packs `@ajnacloud/ui` and fails if a test file or the session test helper would ship, if any identity-provider SDK is a dependency, or if the root entry reaches this folder.

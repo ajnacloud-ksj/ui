@@ -74,7 +74,15 @@ try {
   for (const subpath of ["./signin", "./session", "./members"]) {
     assert(manifest.exports[subpath], `missing export ${subpath}`);
   }
-  for (const peer of ["@aws-sdk/client-cognito-identity-provider", "axios"]) {
+  // No identity-provider SDK at all: the sign-in page talks only to its own backend.
+  for (const name of [
+    "@aws-sdk/client-cognito-identity-provider",
+    "amazon-cognito-identity-js",
+  ]) {
+    assert(!manifest.dependencies?.[name], `${name} must not be a dependency`);
+    assert(!manifest.peerDependencies?.[name], `${name} must not be a peer`);
+  }
+  for (const peer of ["axios"]) {
     assert.deepEqual(manifest.peerDependenciesMeta?.[peer], { optional: true });
     assert(!manifest.dependencies?.[peer], `${peer} must be an optional peer`);
   }

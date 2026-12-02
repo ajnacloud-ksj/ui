@@ -28,13 +28,11 @@ function imports(file: string): string[] {
 const AUTH_EXTERNALS = [
   "react",
   "react-dom",
-  "@aws-sdk/client-cognito-identity-provider",
   "axios",
   // test-only
   "vitest",
   "@testing-library/react",
   "@testing-library/user-event",
-  "amazon-cognito-identity-js",
   "node:",
 ];
 

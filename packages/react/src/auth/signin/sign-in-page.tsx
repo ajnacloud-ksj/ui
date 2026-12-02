@@ -29,8 +29,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/input-otp";
 import { PasswordInput } from "@/components/password-input";
 import { QrCode } from "@/components/qr-code";
 
-import { awsTransport } from "./cognito/aws-transport";
-import { type AuthConfig, httpSessionClient } from "./http";
+import { type AuthConfig, httpStepsClient } from "./http";
 import {
   createSignIn,
   type FlowErrorCode,
@@ -44,6 +43,8 @@ export interface SignInPageProps {
   onDone: (next: string) => void;
   /** For tests and hosts that build their own machine; by default one is built from config. */
   machine?: SignInMachine;
+  /** The pending sign-in this page continues (the `?request=` value), or null. */
+  request?: string | null;
   /** Why the person is here (spec J2), from `noticeFromReason(?reason=)`. */
   notice?: SignInNotice | null;
 }
@@ -67,15 +68,11 @@ type FormErrorCode = FlowErrorCode | "empty" | "passwords_differ";
 const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   invalid_credentials:
     "The email, Login ID or password is not correct. If you must reset your password, use Forgot password.",
-  SIGN_IN_BLOCKED:
-    "This sign-in was blocked to protect your account. Reset your password, or contact your administrator.",
   code_mismatch: "That code is not correct. Try again.",
   code_expired: "That code has expired. Ask for a new one.",
   password_policy: "The new password does not meet the rules below.",
   rate_limited: "Too many attempts. Wait a few minutes, then try again.",
   session_expired: "Your sign-in took too long. Start again.",
-  clock_skew:
-    "Your device clock is wrong. Set it to the correct time, then sign in again.",
   unavailable:
     "Sign-in is not available right now. Try again in a few minutes.",
   login_id_invalid: "Enter your email or your Login ID.",
@@ -84,10 +81,12 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   MEMBERSHIP_SUSPENDED:
     "Your access to this organisation is suspended. Contact your administrator.",
   not_org_member: "You are not a member of this organisation.",
-  token_invalid: "Sign-in could not be completed. Start again.",
-  token_expired: "Sign-in could not be completed. Start again.",
-  auth_time_stale: "Sign-in could not be completed. Start again.",
   invalid_request: "Sign-in could not be completed. Start again.",
+  step_in_progress: "That step was already sent. Wait a moment.",
+  mfa_reset_required:
+    "Your authenticator must be set up again. Ask your administrator to reset it.",
+  request_expired:
+    "This sign-in request has expired. Go back to the app and start again.",
   empty: "Enter your email or your Login ID, and your password.",
   passwords_differ: "The two passwords are not the same.",
 };
@@ -98,34 +97,41 @@ interface CollectorWindow {
   };
 }
 
-function defaultMachine(config: AuthConfig): SignInMachine {
+function defaultMachine(
+  config: AuthConfig,
+  request: string | null,
+): SignInMachine {
+  const collector = config.collector;
   return createSignIn({
-    config: {
-      poolId: config.poolId,
-      clientId: config.clientId,
-      orgSlug: config.orgSlug,
-      issuer: config.branding.displayName,
-    },
-    transport: awsTransport(config.region),
-    session: httpSessionClient({
+    config: { orgSlug: config.orgSlug, request },
+    steps: httpStepsClient({
       doorZone: config.doorZone,
       apiBase: config.apiBase,
     }),
-    // The collector script is loaded by the host page only when config.collectorUrl is set (S1).
-    userContextData: config.collectorUrl
-      ? (username) =>
-          (
-            globalThis as CollectorWindow
-          ).AmazonCognitoAdvancedSecurityData?.getData(
-            username,
-            config.poolId,
-            config.clientId,
-          )
+    // The host page loads the provider's risk script only when config.collector is set; its
+    // data goes to OUR backend, which passes it to the login brick.
+    userContextData: collector
+      ? (username) => {
+          // The provider's script is outside our code: if it throws, sign in without its data
+          // (the provider then decides on less), never fail the sign-in.
+          try {
+            return (
+              globalThis as CollectorWindow
+            ).AmazonCognitoAdvancedSecurityData?.getData(
+              username,
+              collector.poolId,
+              collector.clientId,
+            );
+          } catch {
+            return undefined;
+          }
+        }
       : undefined,
   });
 }
 
 function policyText(p: AuthConfig["passwordPolicy"]): string {
+  if (p === null) return "Use a password that meets your organisation's rules.";
   const parts = [`at least ${p.minLength} characters`];
   if (p.requireUpper) parts.push("an upper-case letter");
   if (p.requireLower) parts.push("a lower-case letter");
@@ -167,17 +173,28 @@ export function SignInPage({
   onDone,
   machine: given,
   notice = null,
+  request = null,
 }: SignInPageProps) {
   const id = useId();
   const machine = useMemo(
-    () => given ?? defaultMachine(config),
-    [given, config],
+    () => given ?? defaultMachine(config, request),
+    [given, config, request],
   );
   const [state, setState] = useState<SignInState>(machine.state);
   const [error, setError] = useState<FormErrorCode | undefined>();
   const [pending, setPending] = useState(false);
-  const [askingForgot, setAskingForgot] = useState(false);
   const doneSent = useRef(false);
+  const shown = useRef(machine);
+  useEffect(() => {
+    // A new machine (a new config or request) starts from ITS state, not the old one's.
+    if (shown.current === machine) return;
+    shown.current = machine;
+    setState(machine.state);
+    setError(undefined);
+    setPending(false);
+    doneSent.current = false;
+  }, [machine]);
+  const [askingForgot, setAskingForgot] = useState(false);
 
   useEffect(() => {
     if (state.step === "done" && !doneSent.current) {

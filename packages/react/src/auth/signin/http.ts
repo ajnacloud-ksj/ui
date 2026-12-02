@@ -1,17 +1,14 @@
 /**
- * The sign-in page's two calls to its own backend (spec v1.1): GET /v1/auth/config (A1) and
- * POST /v1/auth/session (A2). Both are same-origin; the answers are validated, never trusted.
+ * The sign-in page's calls to its own backend: GET /v1/auth/config (A1) and the steps routes
+ * POST /v1/auth/signin/* (the login port). All are same-origin. The answers are validated and
+ * never trusted. The page never talks to an identity provider: the backend's login brick does
+ * (Cognito in the cloud, Keycloak locally and on-prem), so the page is the same on every one.
  *
- * Trust is PINNED by the host page from its build constants (review M3, M4): the pool ids it may
- * use, the exact hosts a logo may come from, and the zone the org doors must be on. Nothing is
- * derived from the page's own host name.
+ * Trust is PINNED by the host page from its build constants (review M3, M4): the exact hosts a
+ * logo may come from, the zone the org doors must be on and, only where a provider risk script
+ * is used, its pool. Nothing is derived from the page's own host name.
  */
-import {
-  type OrgLink,
-  type SessionClient,
-  SessionError,
-  type SessionTokens,
-} from "./machine";
+import type { OrgLink, StepPath, StepReply, StepsClient } from "./machine";
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -24,14 +21,17 @@ export type MfaMode = "OFF" | "OPTIONAL" | "ON";
 
 /** What the sign-in bundle trusts, from its build constants. Fails closed when empty. */
 export interface ConfigPins {
-  /** The Cognito pool ids this sign-in page may use (the region is part of each id). */
-  poolIds: readonly string[];
   /** The exact hosts a logo may come from (the platform static host). */
   logoHosts: readonly string[];
   /** Org doors must be on this zone or one of its subdomains; null = show no door links. */
   doorZone: string | null;
   /** Where the host routes its backend, e.g. "/api" on the portal's doors. Default "" (root). */
   apiBase?: string;
+  /**
+   * The pools whose risk-data script the page may load (Cognito threat protection only).
+   * A config that names a collector for any other pool is refused. Empty = no collector.
+   */
+  collectorPoolIds?: readonly string[];
 }
 
 /** "" or one or more plain path segments with one leading "/" and no trailing "/". */
@@ -47,32 +47,40 @@ function apiBaseOf(pins: ConfigPins): string {
   return checkedApiBase(pins.apiBase ?? "");
 }
 
-export interface AuthConfig {
+export interface PasswordPolicy {
+  minLength: number;
+  requireUpper: boolean;
+  requireLower: boolean;
+  requireDigit: boolean;
+  requireSymbol: boolean;
+}
+
+/** The provider risk-data script (Cognito threat protection), as data. */
+export interface Collector {
+  url: string;
   poolId: string;
-  region: string;
   clientId: string;
+}
+
+export interface AuthConfig {
   forgotPassword: boolean;
-  mfaMode: MfaMode;
+  /** null when the backend cannot read it (the provider still enforces the real rule). */
+  mfaMode: MfaMode | null;
   orgSlug: string | null;
   /** From the pins: the zone the not-a-member page's org doors must be on. */
   doorZone: string | null;
   /** From the pins: the path the host's backend is under ("" or e.g. "/api"). */
   apiBase: string;
-  passwordPolicy: {
-    minLength: number;
-    requireUpper: boolean;
-    requireLower: boolean;
-    requireDigit: boolean;
-    requireSymbol: boolean;
-  };
+  /** null when the backend cannot read it: the page shows no rule list, never a guess. */
+  passwordPolicy: PasswordPolicy | null;
   branding: {
     displayName: string;
     appDisplayName: string | null;
     logoUrl: string | null;
     primaryColor: string | null;
   };
-  /** The Cognito advanced-security collector for the pool's region, when enabled (spike S1). */
-  collectorUrl: string | null;
+  /** The provider's risk-data script, only when the backend configures one. */
+  collector: Collector | null;
   bundleVersion: string;
 }
 
@@ -84,18 +92,11 @@ const ORG_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const COLOUR = /^#[0-9a-f]{6}$/i;
 const MFA_MODES: readonly MfaMode[] = ["OFF", "OPTIONAL", "ON"];
 const MAX_NAME = 40;
-/** Cognito's own bounds for a pool's minimum password length. */
+/** The widest minimum password length any login brick allows. */
 const MIN_PASSWORD_LENGTH = 6;
 const MAX_PASSWORD_LENGTH = 99;
-const SESSION_CODES = new Set<SessionError["code"]>([
-  "MEMBERSHIP_SUSPENDED",
-  "not_org_member",
-  "token_invalid",
-  "token_expired",
-  "auth_time_stale",
-  "invalid_request",
-  "rate_limited",
-]);
+/** An error code the backend may send: plain letters, digits and "_" (never free text). */
+const CODE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -124,8 +125,23 @@ function collectorUrlFor(region: string): string {
   return `https://amazon-cognito-assets.${region}.amazoncognito.com/amazon-cognito-advanced-security-data.min.js`;
 }
 
+/** The collector, only for a pinned pool and the provider's own script for its region. */
+function collectorOf(value: unknown, pins: ConfigPins): Collector | null {
+  if (value === null || value === undefined) return null;
+  if (!isObject(value)) throw new ConfigError("config: collector");
+  const poolId = str(value.pool_id);
+  const match = POOL_ID.exec(poolId);
+  if (!match || !(pins.collectorPoolIds ?? []).includes(poolId))
+    throw new ConfigError("config: collector.pool_id is not pinned");
+  if (value.url !== collectorUrlFor(match[1] as string))
+    throw new ConfigError("config: collector.url");
+  const clientId = str(value.client_id);
+  if (!CLIENT_ID.test(clientId))
+    throw new ConfigError("config: collector.client_id");
+  return { url: collectorUrlFor(match[1] as string), poolId, clientId };
+}
+
 function minLength(value: unknown): number {
-  if (value === undefined) return 8;
   if (
     typeof value !== "number" ||
     !Number.isInteger(value) ||
@@ -137,30 +153,32 @@ function minLength(value: unknown): number {
   return value;
 }
 
+function policyOf(value: unknown): PasswordPolicy | null {
+  if (value === null || value === undefined) return null;
+  if (!isObject(value)) throw new ConfigError("config: password_policy");
+  return {
+    minLength: minLength(value.min_length),
+    requireUpper: value.require_upper === true,
+    requireLower: value.require_lower === true,
+    requireDigit: value.require_digit === true,
+    requireSymbol: value.require_symbol === true,
+  };
+}
+
+function mfaModeOf(value: unknown): MfaMode | null {
+  if (value === null || value === undefined) return null;
+  const mode = str(isObject(value) ? value.mode : undefined) as MfaMode;
+  if (!MFA_MODES.includes(mode)) throw new ConfigError("config: mfa.mode");
+  return mode;
+}
+
 /** Validate GET /v1/auth/config against the pins. Anything unexpected is refused. */
 export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
-  if (pins.poolIds.length === 0)
-    throw new ConfigError("config: no pool is pinned");
   const apiBase = apiBaseOf(pins);
   if (!isObject(value)) throw new ConfigError("config: not an object");
-  const pool = isObject(value.pool) ? value.pool : {};
-  const poolId = str(pool.id);
-  const match = POOL_ID.exec(poolId);
-  if (!match) throw new ConfigError("config: pool.id");
-  if (!pins.poolIds.includes(poolId))
-    throw new ConfigError("config: pool.id is not pinned");
-  const region = str(pool.region);
-  if (region !== match[1])
-    throw new ConfigError("config: pool.region does not match pool.id");
-  const clientId = str(pool.client_id);
-  if (!CLIENT_ID.test(clientId))
-    throw new ConfigError("config: pool.client_id");
-
-  const mfa = isObject(value.mfa) ? value.mfa : {};
-  const mfaMode = str(mfa.mode) as MfaMode;
-  if (!MFA_MODES.includes(mfaMode)) throw new ConfigError("config: mfa.mode");
 
   const branding = isObject(value.branding) ? value.branding : {};
+  // A missing org_slug is a page with no org context, the same as null (review L8).
   const org = branding.org_slug ?? null;
   if (org !== null && !(typeof org === "string" && ORG_SLUG.test(org)))
     throw new ConfigError("config: org_slug");
@@ -183,33 +201,14 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
     throw new ConfigError("config: primary_color");
   }
   const app = isObject(branding.app) ? branding.app : null;
-
-  const collector = isObject(value.collector) ? value.collector : {};
-  let collectorUrl: string | null = null;
-  if (collector.enabled === true) {
-    if (collector.url !== collectorUrlFor(region))
-      throw new ConfigError("config: collector.url");
-    collectorUrl = collectorUrlFor(region);
-  }
-
   const flows = isObject(value.flows) ? value.flows : {};
-  const policy = isObject(value.password_policy) ? value.password_policy : {};
   return {
-    poolId,
-    region,
-    clientId,
     forgotPassword: flows.forgot_password === true,
-    mfaMode,
+    mfaMode: mfaModeOf(value.mfa),
     orgSlug: org === null ? null : (org as string),
     doorZone: pins.doorZone,
     apiBase,
-    passwordPolicy: {
-      minLength: minLength(policy.min_length),
-      requireUpper: policy.require_upper === true,
-      requireLower: policy.require_lower === true,
-      requireDigit: policy.require_digit === true,
-      requireSymbol: policy.require_symbol === true,
-    },
+    passwordPolicy: policyOf(value.password_policy),
     branding: {
       displayName: str(branding.display_name).slice(0, MAX_NAME) || "Ajna",
       appDisplayName: app
@@ -219,7 +218,7 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
       primaryColor:
         typeof colourRaw === "string" ? colourRaw.toLowerCase() : null,
     },
-    collectorUrl,
+    collector: collectorOf(value.collector, pins),
     bundleVersion: str(value.bundle_version),
   };
 }
@@ -241,7 +240,13 @@ export async function fetchAuthConfig(
   }
   if (response.status !== 200)
     throw new ConfigError(`config: HTTP ${response.status}`);
-  return parseAuthConfig(await response.json(), pins);
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new ConfigError("config: not JSON");
+  }
+  return parseAuthConfig(body, pins);
 }
 
 /** A control character (U+0000-U+001F, U+007F) or a backslash anywhere in the value. */
@@ -305,54 +310,65 @@ function orgLinks(value: unknown, zone: string | null): OrgLink[] {
   });
 }
 
-export interface SessionClientOptions {
+export interface StepsClientOptions {
   /** The zone org doors must be on (from the pins); null = no door links. */
   doorZone: string | null;
   /** The backend's path on this host, from AuthConfig.apiBase. Default "" (root). */
   apiBase?: string;
 }
 
-export function httpSessionClient(
-  options: SessionClientOptions,
+/**
+ * POST /v1/auth/signin/<step> on the sign-in host. The state between steps is the backend's,
+ * behind an HttpOnly cookie: the page holds no provider session, token or secret, and nothing
+ * here is stored. A 200 answer is returned as data for the machine to check; any other answer
+ * is reduced to its code (letters, digits and "_" only, else "unavailable").
+ */
+export function httpStepsClient(
+  options: StepsClientOptions,
   fetchImpl: FetchLike = fetch,
-): SessionClient {
+): StepsClient {
   // Validated here too, not only in parseAuthConfig: a host can build this client itself.
   const apiBase = checkedApiBase(options.apiBase ?? "");
   return {
-    async postSession(tokens: SessionTokens) {
+    async post(
+      step: StepPath,
+      body: Record<string, unknown>,
+    ): Promise<StepReply> {
       let response: Response;
       try {
-        response = await fetchImpl(`${apiBase}/v1/auth/session`, {
+        response = await fetchImpl(`${apiBase}/v1/auth/signin/${step}`, {
           method: "POST",
           credentials: "same-origin",
-          // Never re-send the tokens to wherever a redirect points.
+          // Never re-send a password to wherever a redirect points.
           redirect: "error",
+          cache: "no-store",
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify(tokens),
+          body: JSON.stringify(body),
         });
       } catch {
-        throw new SessionError("unavailable");
+        return { ok: false, status: 0, code: "unavailable", orgs: [] };
       }
-      const body: unknown = await response.json().catch(() => null);
-      if (response.status === 200) {
-        const next = isObject(body) ? safeNextPath(body.next) : null;
-        if (next) return { next };
-        throw new SessionError("unavailable");
-      }
-      const code = isObject(body) ? str(body.code) : "";
-      if (response.status === 429) throw new SessionError("rate_limited");
-      if (SESSION_CODES.has(code as SessionError["code"])) {
-        throw new SessionError(
-          code as SessionError["code"],
-          code === "not_org_member" && isObject(body)
-            ? orgLinks(body.orgs, options.doorZone)
+      const answer: unknown = await response.json().catch(() => null);
+      if (response.status === 200 && isObject(answer))
+        return { ok: true, body: answer };
+      const raw = isObject(answer) ? str(answer.code) : "";
+      const code = CODE.test(raw)
+        ? raw
+        : response.status === 429
+          ? "rate_limited"
+          : "unavailable";
+      return {
+        ok: false,
+        status: response.status,
+        code,
+        orgs:
+          code === "not_org_member" && isObject(answer)
+            ? orgLinks(answer.orgs, options.doorZone)
             : [],
-        );
-      }
-      throw new SessionError("unavailable");
+      };
     },
   };
 }
