@@ -25,7 +25,7 @@ export class LoginIdError extends Error {
   }
 }
 
-/** The value to send to Cognito as USERNAME: an email as typed, or an expanded Login ID. */
+/** The username the page sends to its backend: an email as typed, or an expanded Login ID. */
 export function expandLoginId(typed: string, orgSlug: string | null): string {
   const value = typed.trim().toLowerCase();
   if (value.includes("@")) return value;

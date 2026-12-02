@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  fakeAuthenticatorSecret,
+  fakeOneTimeCode,
+  fakeOtpauthUri,
+  fakePassword,
+} from "../testing/fakes";
+import {
   createSignIn,
   type SignInDeps,
   type StepPath,
@@ -8,8 +14,14 @@ import {
   type StepsClient,
 } from "./machine";
 
-const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-const URI = `otpauth://totp/Acme:ann%40acme.test?secret=${SECRET}&issuer=Acme`;
+// Credential-shaped values are generated at run time, never written here (testing/fakes.ts).
+const SECRET = fakeAuthenticatorSecret();
+const URI = fakeOtpauthUri(SECRET);
+const CODE = fakeOneTimeCode();
+const SETUP_CODE = fakeOneTimeCode();
+const PASSWORD = fakePassword();
+const TEMPORARY = fakePassword();
+const NEW_PASSWORD = fakePassword();
 const REQUEST = "req_" + "a".repeat(32);
 
 type Call = { step: StepPath; body: Record<string, unknown> };
@@ -53,19 +65,19 @@ describe("the sign-in steps", () => {
       .on("password", ok({ step: "totp" }))
       .on("totp", ok({ step: "done", next: "/home" }));
     const m = machine(steps);
-    expect((await m.submitPassword("Ann@Acme.test", "pw-1")).state).toEqual({
+    expect((await m.submitPassword("Ann@Acme.test", PASSWORD)).state).toEqual({
       step: "totp",
     });
-    expect((await m.submitTotp(" 123456 ")).state).toEqual({
+    expect((await m.submitTotp(` ${CODE} `)).state).toEqual({
       step: "done",
       next: "/home",
     });
     expect(steps.calls).toEqual([
       {
         step: "password",
-        body: { username: "ann@acme.test", password: "pw-1" },
+        body: { username: "ann@acme.test", password: PASSWORD },
       },
-      { step: "totp", body: { code: "123456" } },
+      { step: "totp", body: { code: CODE } },
     ]);
   });
 
@@ -79,13 +91,13 @@ describe("the sign-in steps", () => {
       )
       .on("mfa-setup/verify", ok({ step: "done", next: "/" }));
     const m = machine(steps);
-    await m.submitPassword("ann@acme.test", "temporary-1");
-    expect((await m.submitNewPassword("a-new-long-password-1")).state).toEqual({
+    await m.submitPassword("ann@acme.test", TEMPORARY);
+    expect((await m.submitNewPassword(NEW_PASSWORD)).state).toEqual({
       step: "mfa_setup",
       otpauthUri: URI,
       secret: SECRET,
     });
-    expect((await m.submitMfaSetupCode("654321")).state).toEqual({
+    expect((await m.submitMfaSetupCode(SETUP_CODE)).state).toEqual({
       step: "done",
       next: "/",
     });
@@ -95,7 +107,7 @@ describe("the sign-in steps", () => {
       "mfa-setup/begin",
       "mfa-setup/verify",
     ]);
-    expect(steps.calls[3]?.body).toEqual({ code: "654321" });
+    expect(steps.calls[3]?.body).toEqual({ code: SETUP_CODE });
   });
 
   it.each([
@@ -111,7 +123,7 @@ describe("the sign-in steps", () => {
     const steps = new FakeSteps()
       .on("password", ok({ step: "mfa_setup" }))
       .on("mfa-setup/begin", ok(begin));
-    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    const r = await machine(steps).submitPassword("ann@acme.test", PASSWORD);
     expect(r).toEqual({ state: { step: "password" }, error: "unavailable" });
   });
 
@@ -120,7 +132,7 @@ describe("the sign-in steps", () => {
       "password",
       ok({ step: "done", next: "//evil.example" }),
     );
-    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    const r = await machine(steps).submitPassword("ann@acme.test", PASSWORD);
     expect(r.error).toBe("unavailable");
     expect(r.state.step).toBe("password");
   });
@@ -132,20 +144,29 @@ describe("the sign-in steps", () => {
       ok({ step: "totp" }),
     );
     const m = machine(steps, { config: { orgSlug: "acme", request: REQUEST } });
-    expect(await m.submitPassword("ann@acme.test", "pw")).toEqual({
+    expect(await m.submitPassword("ann@acme.test", PASSWORD)).toEqual({
       state: { step: "password" },
       error: "request_expired",
     });
-    await m.submitPassword("ann@acme.test", "pw");
+    await m.submitPassword("ann@acme.test", PASSWORD);
     expect(steps.calls[0]?.body.request).toBe(REQUEST);
     expect(steps.calls[1]?.body).not.toHaveProperty("request");
   });
 
-  it("ignores a malformed request id", async () => {
+  it("refuses a malformed request id instead of signing in to the wrong place", async () => {
+    const steps = new FakeSteps();
+    const r = await machine(steps, {
+      config: { orgSlug: null, request: "../x" },
+    }).submitPassword("ann@acme.test", PASSWORD);
+    expect(r.error).toBe("request_expired");
+    expect(steps.calls).toEqual([]);
+  });
+
+  it("treats an empty request as none", async () => {
     const steps = new FakeSteps().on("password", ok({ step: "totp" }));
     await machine(steps, {
-      config: { orgSlug: null, request: "../x" },
-    }).submitPassword("ann@acme.test", "pw");
+      config: { orgSlug: null, request: "" },
+    }).submitPassword("ann@acme.test", PASSWORD);
     expect(steps.calls[0]?.body).not.toHaveProperty("request");
   });
 
@@ -153,7 +174,7 @@ describe("the sign-in steps", () => {
     const steps = new FakeSteps().on("password", ok({ step: "totp" }));
     await machine(steps, {
       userContextData: (u) => `data-for-${u}`,
-    }).submitPassword("ann@acme.test", "pw");
+    }).submitPassword("ann@acme.test", PASSWORD);
     expect(steps.calls[0]?.body.user_context_data).toBe(
       "data-for-ann@acme.test",
     );
@@ -161,13 +182,13 @@ describe("the sign-in steps", () => {
 
   it("expands a Login ID with the page's org, and refuses one without an org before any call", async () => {
     const steps = new FakeSteps().on("password", ok({ step: "totp" }));
-    await machine(steps).submitPassword("ann", "pw");
+    await machine(steps).submitPassword("ann", PASSWORD);
     expect(steps.calls[0]?.body.username).toMatch(/^ann\.acme@/);
     const none = new FakeSteps();
     const r = await createSignIn({
       config: { orgSlug: null },
       steps: none,
-    }).submitPassword("ann", "pw");
+    }).submitPassword("ann", PASSWORD);
     expect(r.error).toBe("login_id_needs_org");
     expect(none.calls).toEqual([]);
   });
@@ -175,14 +196,12 @@ describe("the sign-in steps", () => {
   it("checks a code's shape and the step before any call", async () => {
     const steps = new FakeSteps();
     const m = machine(steps);
-    expect((await m.submitTotp("123456")).error).toBe("session_expired");
-    expect((await m.submitMfaSetupCode("123456")).error).toBe(
-      "session_expired",
-    );
+    expect((await m.submitTotp(CODE)).error).toBe("session_expired");
+    expect((await m.submitMfaSetupCode(CODE)).error).toBe("session_expired");
     expect((await m.submitNewPassword("x")).error).toBe("session_expired");
     expect(steps.calls).toEqual([]);
     steps.on("password", ok({ step: "totp" }));
-    await m.submitPassword("ann@acme.test", "pw");
+    await m.submitPassword("ann@acme.test", PASSWORD);
     expect((await m.submitTotp("12345")).error).toBe("code_mismatch");
     expect(steps.calls).toHaveLength(1);
   });
@@ -192,8 +211,8 @@ describe("the sign-in steps", () => {
       .on("password", ok({ step: "totp", session: "provider-session" }))
       .on("totp", ok({ step: "done", next: "/", user: { sub: "s1" } }));
     const m = machine(steps);
-    await m.submitPassword("ann@acme.test", "pw");
-    await m.submitTotp("123456");
+    await m.submitPassword("ann@acme.test", PASSWORD);
+    await m.submitTotp(CODE);
     expect(JSON.stringify(m.state)).not.toMatch(/session|token|pw/);
   });
 });
@@ -206,7 +225,7 @@ describe("the backend's refusals", () => {
     ["unavailable", "password"],
   ])("%s keeps the page where it is", async (code, step) => {
     const steps = new FakeSteps().on("password", no(400, code));
-    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    const r = await machine(steps).submitPassword("ann@acme.test", PASSWORD);
     expect(r).toEqual({ state: { step }, error: code });
   });
 
@@ -217,8 +236,8 @@ describe("the backend's refusals", () => {
         .on("password", ok({ step: "totp" }))
         .on("totp", no(403, code));
       const m = machine(steps);
-      await m.submitPassword("ann@acme.test", "pw");
-      expect(await m.submitTotp("123456")).toEqual({
+      await m.submitPassword("ann@acme.test", PASSWORD);
+      expect(await m.submitTotp(CODE)).toEqual({
         state: { step: "password" },
         error: code,
       });
@@ -230,8 +249,8 @@ describe("the backend's refusals", () => {
       .on("password", ok({ step: "totp" }))
       .on("totp", no(400, "code_mismatch"));
     const m = machine(steps);
-    await m.submitPassword("ann@acme.test", "pw");
-    expect(await m.submitTotp("123456")).toEqual({
+    await m.submitPassword("ann@acme.test", PASSWORD);
+    expect(await m.submitTotp(CODE)).toEqual({
       state: { step: "totp" },
       error: "code_mismatch",
     });
@@ -251,14 +270,14 @@ describe("the backend's refusals", () => {
       code: "not_org_member",
       orgs,
     });
-    const r = await machine(steps).submitPassword("ann@acme.test", "pw");
+    const r = await machine(steps).submitPassword("ann@acme.test", PASSWORD);
     expect(r.state).toEqual({ step: "not_member", orgs });
   });
 
   it("an unknown code is shown as unavailable", async () => {
     const steps = new FakeSteps().on("password", no(400, "SOMETHING_NEW"));
     expect(
-      (await machine(steps).submitPassword("ann@acme.test", "pw")).error,
+      (await machine(steps).submitPassword("ann@acme.test", PASSWORD)).error,
     ).toBe("unavailable");
   });
 });
@@ -276,12 +295,10 @@ describe("forgot password", () => {
     expect((await m.startForgot("Ann@Acme.test")).state).toEqual({
       step: "forgot_code",
     });
-    expect(
-      (await m.confirmForgot("11111111", "a-new-long-password-1")).error,
-    ).toBe("code_mismatch");
-    expect(
-      (await m.confirmForgot(" 22222222 ", "a-new-long-password-1")).state,
-    ).toEqual({
+    expect((await m.confirmForgot("11111111", NEW_PASSWORD)).error).toBe(
+      "code_mismatch",
+    );
+    expect((await m.confirmForgot(" 22222222 ", NEW_PASSWORD)).state).toEqual({
       step: "password",
       notice: "password_reset",
     });
@@ -289,7 +306,7 @@ describe("forgot password", () => {
     expect(steps.calls[2]?.body).toEqual({
       username: "ann@acme.test",
       code: "22222222",
-      password: "a-new-long-password-1",
+      password: NEW_PASSWORD,
     });
   });
 

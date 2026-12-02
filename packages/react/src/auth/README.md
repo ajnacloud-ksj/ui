@@ -39,7 +39,7 @@ The host must:
 
 - add `node_modules/@ajnacloud/ui/dist/**/*.js` to Tailwind `content`, next to `@ajnacloud/ui`;
 - keep the CSP `connect-src` to `'self'` (the page calls only its own backend);
-- only where Cognito threat protection is used: pin its pool in `collectorPoolIds`, and load the collector script (`config.collector.url`) only when `config.collector` is set. Its data goes to the host's backend, never to Cognito from the browser.
+- only where Cognito threat protection is used: pin its pool in `collectorPoolIds`, allow that one script in the CSP `script-src` (`https://amazon-cognito-assets.<region>.amazoncognito.com`, the exact host of `config.collector.url`), and load it only when `config.collector` is set. Its data goes to the host's backend, never to Cognito from the browser. If the script throws, the page signs in without its data.
 
 ## `./session`
 

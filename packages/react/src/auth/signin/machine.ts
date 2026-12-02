@@ -113,10 +113,11 @@ function errorCode(code: string): StepErrorCode {
 export function createSignIn(deps: SignInDeps): SignInMachine {
   const { steps } = deps;
   const orgSlug = deps.config.orgSlug;
-  let request: string | null =
-    deps.config.request && REQUEST.test(deps.config.request)
-      ? deps.config.request
-      : null;
+  const given = deps.config.request ?? null;
+  // A malformed ?request= is refused, never dropped: signing in to "/" instead of the app the
+  // person came from would hide the fault.
+  const badRequest = given !== null && given !== "" && !REQUEST.test(given);
+  let request: string | null = badRequest || !given ? null : given;
 
   let state: SignInState = { step: "password" };
   let username: string | undefined;
@@ -200,6 +201,7 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       return state;
     },
     async submitPassword(loginId, password) {
+      if (badRequest) return stay("request_expired");
       const id = loginIdOf(loginId);
       if ("error" in id) return stay(id.error);
       const who = id.username;

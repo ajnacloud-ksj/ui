@@ -111,14 +111,21 @@ function defaultMachine(
     // The host page loads the provider's risk script only when config.collector is set; its
     // data goes to OUR backend, which passes it to the login brick.
     userContextData: collector
-      ? (username) =>
-          (
-            globalThis as CollectorWindow
-          ).AmazonCognitoAdvancedSecurityData?.getData(
-            username,
-            collector.poolId,
-            collector.clientId,
-          )
+      ? (username) => {
+          // The provider's script is outside our code: if it throws, sign in without its data
+          // (the provider then decides on less), never fail the sign-in.
+          try {
+            return (
+              globalThis as CollectorWindow
+            ).AmazonCognitoAdvancedSecurityData?.getData(
+              username,
+              collector.poolId,
+              collector.clientId,
+            );
+          } catch {
+            return undefined;
+          }
+        }
       : undefined,
   });
 }
@@ -176,8 +183,18 @@ export function SignInPage({
   const [state, setState] = useState<SignInState>(machine.state);
   const [error, setError] = useState<FormErrorCode | undefined>();
   const [pending, setPending] = useState(false);
-  const [askingForgot, setAskingForgot] = useState(false);
   const doneSent = useRef(false);
+  const shown = useRef(machine);
+  useEffect(() => {
+    // A new machine (a new config or request) starts from ITS state, not the old one's.
+    if (shown.current === machine) return;
+    shown.current = machine;
+    setState(machine.state);
+    setError(undefined);
+    setPending(false);
+    doneSent.current = false;
+  }, [machine]);
+  const [askingForgot, setAskingForgot] = useState(false);
 
   useEffect(() => {
     if (state.step === "done" && !doneSent.current) {

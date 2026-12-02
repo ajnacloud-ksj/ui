@@ -185,6 +185,13 @@ describe("fetchAuthConfig", () => {
     });
   });
 
+  it("refuses an answer that is not JSON as a ConfigError", async () => {
+    const html = new Response("<html>gateway</html>", { status: 200 });
+    await expect(
+      fetchAuthConfig(PINS, vi.fn().mockResolvedValue(html)),
+    ).rejects.toThrow(ConfigError);
+  });
+
   it("refuses a non-200 answer and an unreachable backend", async () => {
     await expect(
       fetchAuthConfig(PINS, vi.fn().mockResolvedValue(json(503, {}))),

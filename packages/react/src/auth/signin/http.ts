@@ -240,7 +240,13 @@ export async function fetchAuthConfig(
   }
   if (response.status !== 200)
     throw new ConfigError(`config: HTTP ${response.status}`);
-  return parseAuthConfig(await response.json(), pins);
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new ConfigError("config: not JSON");
+  }
+  return parseAuthConfig(body, pins);
 }
 
 /** A control character (U+0000-U+001F, U+007F) or a backslash anywhere in the value. */
