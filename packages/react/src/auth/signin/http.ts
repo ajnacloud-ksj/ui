@@ -355,11 +355,18 @@ export function httpStepsClient(
       if (response.status === 200 && isObject(answer))
         return { ok: true, body: answer };
       const raw = isObject(answer) ? str(answer.code) : "";
-      const code = CODE.test(raw)
-        ? raw
-        : response.status === 429
-          ? "rate_limited"
-          : "unavailable";
+      // A CSRF refusal (the steps' own "csrf_failed", or a 403 with no code of the steps: the
+      // cookie layer's {"error":"forbidden"}) is fixed by loading the page again: say so.
+      const code =
+        raw === "csrf_failed"
+          ? "reload"
+          : CODE.test(raw)
+            ? raw
+            : response.status === 429
+              ? "rate_limited"
+              : response.status === 403
+                ? "reload"
+                : "unavailable";
       return {
         ok: false,
         status: response.status,

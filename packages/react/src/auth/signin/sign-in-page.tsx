@@ -73,6 +73,7 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   password_policy: "The new password does not meet the rules below.",
   rate_limited: "Too many attempts. Wait a few minutes, then try again.",
   session_expired: "Your sign-in took too long. Start again.",
+  reload: "Please reload this page and try again.",
   unavailable:
     "Sign-in is not available right now. Try again in a few minutes.",
   login_id_invalid: "Enter your email or your Login ID.",
