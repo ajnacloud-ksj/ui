@@ -1,0 +1,132 @@
+{
+ "_comment": "Made by ajna-cloud-sdk tests/test_signin_contract.py; the ui repo keeps a byte copy. Do not edit by hand.",
+ "answer_codes": [
+  "code_expired",
+  "code_mismatch",
+  "csrf_failed",
+  "invalid_credentials",
+  "invalid_request",
+  "mfa_reset_required",
+  "not_org_member",
+  "password_policy",
+  "rate_limited",
+  "request_expired",
+  "session_expired",
+  "step_in_progress",
+  "token_invalid",
+  "unavailable"
+ ],
+ "config_examples": {
+  "no_org": {
+   "branding": {
+    "display_name": "Acme",
+    "logo_url": "https://static.example/acme.png",
+    "org_slug": null,
+    "primary_color": "#123456"
+   },
+   "bundle_version": "2026.11.26-1",
+   "collector": null,
+   "flows": {
+    "federation": [],
+    "forgot_password": true,
+    "sign_up": false
+   },
+   "mfa": {
+    "mode": "OPTIONAL",
+    "types": [
+     "TOTP"
+    ]
+   },
+   "password_policy": {
+    "min_length": 12,
+    "require_digit": true,
+    "require_lower": true,
+    "require_symbol": false,
+    "require_upper": true
+   }
+  },
+  "org_door": {
+   "branding": {
+    "display_name": "Acme",
+    "logo_url": "https://static.example/acme.png",
+    "org_slug": "acme",
+    "primary_color": "#123456"
+   },
+   "bundle_version": "2026.11.26-1",
+   "collector": null,
+   "flows": {
+    "federation": [],
+    "forgot_password": true,
+    "sign_up": false
+   },
+   "mfa": {
+    "mode": "OPTIONAL",
+    "types": [
+     "TOTP"
+    ]
+   },
+   "password_policy": {
+    "min_length": 12,
+    "require_digit": true,
+    "require_lower": true,
+    "require_symbol": false,
+    "require_upper": true
+   }
+  },
+  "platform_host_pending": {
+   "branding": {
+    "app": {
+     "display_name": "Plant Manager",
+     "name": "plant-manager"
+    },
+    "display_name": "Acme",
+    "logo_url": "https://static.example/acme.png",
+    "org_slug": "acme",
+    "primary_color": "#123456"
+   },
+   "bundle_version": "2026.11.26-1",
+   "collector": null,
+   "flows": {
+    "federation": [],
+    "forgot_password": true,
+    "sign_up": false
+   },
+   "mfa": {
+    "mode": "OPTIONAL",
+    "types": [
+     "TOTP"
+    ]
+   },
+   "password_policy": {
+    "min_length": 12,
+    "require_digit": true,
+    "require_lower": true,
+    "require_symbol": false,
+    "require_upper": true
+   }
+  },
+  "pool_unreadable": {
+   "branding": {
+    "display_name": "Acme",
+    "logo_url": "https://static.example/acme.png",
+    "org_slug": "acme",
+    "primary_color": "#123456"
+   },
+   "bundle_version": "2026.11.26-1",
+   "collector": null,
+   "flows": {
+    "federation": [],
+    "forgot_password": true,
+    "sign_up": false
+   },
+   "mfa": null,
+   "password_policy": null
+  }
+ },
+ "host_refusal_codes": [
+  "MEMBERSHIP_SUSPENDED",
+  "forbidden",
+  "not_org_member"
+ ],
+ "version": 1
+}

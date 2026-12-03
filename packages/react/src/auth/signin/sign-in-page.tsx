@@ -82,6 +82,7 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   MEMBERSHIP_SUSPENDED:
     "Your access to this organisation is suspended. Contact your administrator.",
   not_org_member: "You are not a member of this organisation.",
+  forbidden: "You cannot sign in here. Ask your administrator for access.",
   invalid_request: "Sign-in could not be completed. Start again.",
   step_in_progress: "That step was already sent. Wait a moment.",
   mfa_reset_required:

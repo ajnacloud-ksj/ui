@@ -357,16 +357,19 @@ export function httpStepsClient(
       const raw = isObject(answer) ? str(answer.code) : "";
       // A CSRF refusal (the steps' own "csrf_failed", or a 403 with no code of the steps: the
       // cookie layer's {"error":"forbidden"}) is fixed by loading the page again: say so.
+      // The session route's token_invalid asks for a new sign-in, as session_expired does.
       const code =
         raw === "csrf_failed"
           ? "reload"
-          : CODE.test(raw)
-            ? raw
-            : response.status === 429
-              ? "rate_limited"
-              : response.status === 403
-                ? "reload"
-                : "unavailable";
+          : raw === "token_invalid"
+            ? "session_expired"
+            : CODE.test(raw)
+              ? raw
+              : response.status === 429
+                ? "rate_limited"
+                : response.status === 403
+                  ? "reload"
+                  : "unavailable";
       return {
         ok: false,
         status: response.status,

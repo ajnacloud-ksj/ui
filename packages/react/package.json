@@ -433,6 +433,7 @@
     "dev": "tsdown --config-loader native --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check:signin-contract": "node scripts/check-signin-contract.mjs",
     "prepack": "pnpm build"
   },
   "peerDependencies": {
