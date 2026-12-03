@@ -1,7 +1,7 @@
 # Publish @ajnacloud/ui on a release merge, with NO stored token.
 #
 # - npm: Trusted Publishing (OIDC). npmjs.com trusts THIS file (ajnacloud-ksj/ui, release-publish.yml);
-#   provenance is added automatically (public repo, public package). Needs npm >= 11.5.1, Node >= 22.14,
+#   provenance is added automatically (public repo, public package). Needs npm >= 11.5.1 (pinned 11.21.3), Node >= 22.14,
 #   a GitHub-hosted runner and `id-token: write` (docs.npmjs.com/trusted-publishers, 2026-10-06).
 # - GitHub Packages: the run's own GITHUB_TOKEN (`packages: write`, short-lived).
 # - One build, one tarball, published to both; a version already on a registry is skipped there.
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.14.0
-      - run: npm install -g npm@11.5.1 && npm --version
+      - run: npm install -g npm@11.21.3 && npm --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm codegen:check
       - run: pnpm build
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.14.0
-      - run: npm install -g npm@11.5.1 && npm --version
+      - run: npm install -g npm@11.21.3 && npm --version
 
       - name: The release version matches the package
         env:
@@ -132,6 +132,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           mkdir -p "$RUNNER_TEMP/unpacked" && tar -xzf "$TGZ" -C "$RUNNER_TEMP/unpacked"
           "$RUNNER_TEMP/gitleaks" dir "$RUNNER_TEMP/unpacked" --no-banner --redact --exit-code 1
+
+      - name: The OIDC token request is available (yes/no only)
+        run: |
+          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "OIDC token request: yes"
+          else
+            echo "::error::OIDC token request: no (id-token: write was not granted to this job)"; exit 1
+          fi
 
       - name: Publish to npm (trusted publishing, no token)
         env:
