@@ -280,6 +280,36 @@ describe("httpStepsClient (POST /v1/auth/signin/*)", () => {
     expect(await odd.post("totp", {})).toMatchObject({ code: "unavailable" });
   });
 
+  it("asks for a reload on a CSRF refusal: csrf_failed, or a 403 with no step code (the cookie layer)", async () => {
+    const answer = (status: number, body: unknown) =>
+      httpStepsClient(
+        { doorZone: null },
+        vi.fn().mockResolvedValue(json(status, body)),
+      );
+    expect(
+      await answer(403, { code: "csrf_failed", message: "x" }).post(
+        "password",
+        {},
+      ),
+    ).toMatchObject({ ok: false, status: 403, code: "reload" });
+    expect(
+      await answer(403, {
+        error: "forbidden",
+        reason: "missing or wrong CSRF token",
+      }).post("password", {}),
+    ).toMatchObject({ ok: false, status: 403, code: "reload" });
+    // a 403 that carries a step code keeps it
+    expect(
+      await answer(403, { code: "not_org_member", orgs: [] }).post(
+        "password",
+        {},
+      ),
+    ).toMatchObject({ code: "not_org_member" });
+    expect(
+      await answer(403, { code: "MEMBERSHIP_SUSPENDED" }).post("password", {}),
+    ).toMatchObject({ code: "MEMBERSHIP_SUSPENDED" });
+  });
+
   it("maps a 429 without a code to rate_limited, and a network failure to unavailable", async () => {
     const limited = httpStepsClient(
       { doorZone: null },

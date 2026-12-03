@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   fakeAuthenticatorSecret,
@@ -9,6 +9,7 @@ import {
 import {
   createSignIn,
   type SignInDeps,
+  STEP_ERROR_CODES,
   type StepPath,
   type StepReply,
   type StepsClient,
@@ -326,5 +327,39 @@ describe("forgot password", () => {
     await m.startForgot("ann@acme.test");
     expect(m.backToPassword().state).toEqual({ step: "password" });
     expect((await m.confirmForgot("1", "x")).error).toBe("session_expired");
+  });
+});
+
+describe("the answer codes the page knows", () => {
+  it("is exactly this list (a new backend code must be added here and given a message)", () => {
+    expect([...STEP_ERROR_CODES]).toEqual([
+      "invalid_credentials",
+      "code_mismatch",
+      "code_expired",
+      "password_policy",
+      "rate_limited",
+      "session_expired",
+      "step_in_progress",
+      "mfa_reset_required",
+      "request_expired",
+      "invalid_request",
+      "MEMBERSHIP_SUSPENDED",
+      "not_org_member",
+      "reload",
+      "unavailable",
+    ]);
+  });
+
+  it("logs an unknown code by name and shows unavailable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const m = machine(
+      new FakeSteps().on("password", no(418, "brand_new_code")),
+    );
+    const out = await m.submitPassword("Ann@Acme.test", PASSWORD);
+    expect(out.error).toBe("unavailable");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('"brand_new_code"'),
+    );
+    warn.mockRestore();
   });
 });

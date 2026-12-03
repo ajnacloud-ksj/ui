@@ -40,6 +40,7 @@ export const STEP_ERROR_CODES = [
   "invalid_request",
   "MEMBERSHIP_SUSPENDED",
   "not_org_member",
+  "reload",
   "unavailable",
 ] as const;
 
@@ -107,7 +108,13 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
 ]);
 
 function errorCode(code: string): StepErrorCode {
-  return KNOWN.has(code) ? (code as StepErrorCode) : "unavailable";
+  if (KNOWN.has(code)) return code as StepErrorCode;
+  // An answer code this page does not know: logged BY NAME (codes are letters, digits and "_"
+  // only, never a secret) so the next "not available" can be traced, then shown as unavailable.
+  console.warn(
+    `sign-in: an unknown answer code ${JSON.stringify(code)} is shown as "unavailable"`,
+  );
+  return "unavailable";
 }
 
 export function createSignIn(deps: SignInDeps): SignInMachine {
