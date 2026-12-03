@@ -2,9 +2,13 @@
 // so this file never holds an id-shaped string itself (the guard scans this file too). None of
 // the values is real: the pool suffix, the account number and the key are made up.
 import assert from "node:assert/strict";
+import { execFileSync as run } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir as osTmp } from "node:os";
+import { join as pjoin } from "node:path";
 import { test } from "node:test";
 
-import { loadRules, scanText } from "./check-public-content.mjs";
+import { loadRules, scanTarball, scanText } from "./check-public-content.mjs";
 
 const rules = await loadRules();
 const join = (...parts) => parts.join("");
@@ -54,11 +58,6 @@ test("reports the line of each hit", () => {
 });
 
 // The packed package (what the registries receive) is scanned too, built output included.
-import { execFileSync as run } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir as osTmp } from "node:os";
-import { join as pjoin } from "node:path";
-import { scanTarball } from "./check-public-content.mjs";
 
 function tarballWith(files) {
   const root = mkdtempSync(pjoin(osTmp(), "pc-test-"));
