@@ -1,0 +1,126 @@
+# Publish @ajnacloud/ui on a release merge, with NO stored token.
+#
+# - npm: Trusted Publishing (OIDC). npmjs.com trusts THIS file (ajnacloud-ksj/ui, release-publish.yml);
+#   provenance is added automatically (public repo, public package). Needs npm >= 11.5.1, Node >= 22.14,
+#   a GitHub-hosted runner and `id-token: write` (docs.npmjs.com/trusted-publishers, 2026-10-06).
+# - GitHub Packages: the run's own GITHUB_TOKEN (`packages: write`, short-lived).
+# - One build, one tarball, published to both; a version already on a registry is skipped there.
+# - Pull requests run the same build and `npm publish --dry-run` in a READ-ONLY job (no id-token, no
+#   packages permission). Keep this file's NAME: it is the Trusted Publisher's identity on npmjs.com.
+name: release-publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PKG_DIR: packages/react
+
+jobs:
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.14.0
+      - run: npm install -g npm@11.5.1 && npm --version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm codegen:check
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm test:package
+      - name: Pack once and dry-run the publish
+        run: |
+          cd "$PKG_DIR"
+          tgz="$(pnpm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          echo "tarball: $tgz"; echo "sha512: $(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
+          npm publish "$tgz" --dry-run --access public
+
+  publish:
+    # Only the release merge ("release: ui vX.Y.Z") on main publishes.
+    if: "github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: ui v')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write      # npm trusted publishing (OIDC)
+      packages: write      # GitHub Packages via GITHUB_TOKEN
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.14.0
+      - run: npm install -g npm@11.5.1 && npm --version
+
+      - name: The release version matches the package
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          want="$(printf '%s\n' "$MSG" | head -1 | sed -nE 's/^release: ui v([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*).*/\1/p')"
+          have="$(node -p "require('./$PKG_DIR/package.json').version")"
+          echo "release title: ${want:-<none>}  package.json: $have"
+          [ -n "$want" ] && [ "$want" = "$have" ] || { echo "::error::the release title (v$want) and $PKG_DIR/package.json ($have) differ"; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm codegen:check
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm test:package
+
+      - name: Pack once
+        id: pack
+        run: |
+          cd "$PKG_DIR"
+          tgz="$(pnpm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          {
+            echo "tgz=$tgz"
+            echo "name=$(node -p "require('./package.json').name")"
+            echo "version=$(node -p "require('./package.json').version")"
+          } >> "$GITHUB_OUTPUT"
+          echo "tarball: $tgz"
+          echo "sha512: $(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
+          echo "git sha: $GITHUB_SHA"
+
+      - name: Publish to npm (trusted publishing, no token)
+        env:
+          TGZ: ${{ steps.pack.outputs.tgz }}
+          NAME: ${{ steps.pack.outputs.name }}
+          VER: ${{ steps.pack.outputs.version }}
+        run: |
+          if npm view "$NAME@$VER" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "npm: $NAME@$VER already published: skipped"; exit 0; fi
+          npm publish "$TGZ" --access public --registry https://registry.npmjs.org
+
+      - name: Publish to GitHub Packages (GITHUB_TOKEN)
+        env:
+          TGZ: ${{ steps.pack.outputs.tgz }}
+          NAME: ${{ steps.pack.outputs.name }}
+          VER: ${{ steps.pack.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rc="$RUNNER_TEMP/.npmrc-github"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' '@ajnacloud:registry=https://npm.pkg.github.com' > "$rc"
+          if NPM_CONFIG_USERCONFIG="$rc" npm view "$NAME@$VER" version --registry https://npm.pkg.github.com >/dev/null 2>&1; then
+            echo "GitHub Packages: $NAME@$VER already published: skipped"; exit 0; fi
+          NPM_CONFIG_USERCONFIG="$rc" npm publish "$TGZ" --registry https://npm.pkg.github.com --provenance=false
