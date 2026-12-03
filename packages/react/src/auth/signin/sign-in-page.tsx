@@ -482,7 +482,7 @@ export function SignInPage({
               className="truncate text-base font-semibold"
               data-testid="signin-org"
             >
-              {config.orgSlug !== null && (
+              {typeof config.orgSlug === "string" && (
                 <span className="font-normal text-ajna-muted-foreground">
                   Organisation:{" "}
                 </span>

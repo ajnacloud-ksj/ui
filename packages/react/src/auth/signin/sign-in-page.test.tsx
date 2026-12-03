@@ -181,6 +181,15 @@ describe("platform host (no org)", () => {
     expect(screen.getByTestId("signin-org").textContent).toBe("Ajna Cockpit");
     expect(screen.getAllByText("Ajna Cockpit")).toHaveLength(1);
   });
+
+  it("treats an undefined org like no org (a host that builds its own config)", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      orgSlug: undefined as unknown as null,
+      branding: { ...CONFIG.branding, displayName: "Ajna Cockpit" },
+    });
+    expect(screen.getByTestId("signin-org").textContent).toBe("Ajna Cockpit");
+  });
 });
 
 describe("TOTP step", () => {
