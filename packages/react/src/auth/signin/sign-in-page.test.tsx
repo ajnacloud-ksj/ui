@@ -167,6 +167,31 @@ describe("branding", () => {
   });
 });
 
+describe("platform host (no org)", () => {
+  it("names the app being signed into, without the organisation label or a repeat", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      orgSlug: null,
+      branding: {
+        ...CONFIG.branding,
+        displayName: "Ajna Cockpit",
+        appDisplayName: "Ajna Cockpit",
+      },
+    });
+    expect(screen.getByTestId("signin-org").textContent).toBe("Ajna Cockpit");
+    expect(screen.getAllByText("Ajna Cockpit")).toHaveLength(1);
+  });
+
+  it("treats an undefined org like no org (a host that builds its own config)", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      orgSlug: undefined as unknown as null,
+      branding: { ...CONFIG.branding, displayName: "Ajna Cockpit" },
+    });
+    expect(screen.getByTestId("signin-org").textContent).toBe("Ajna Cockpit");
+  });
+});
+
 describe("TOTP step", () => {
   it("asks for the six-digit code and sends it", async () => {
     const code = fakeOneTimeCode();
