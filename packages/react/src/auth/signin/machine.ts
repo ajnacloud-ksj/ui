@@ -41,6 +41,7 @@ export const STEP_ERROR_CODES = [
   "invalid_request",
   "MEMBERSHIP_SUSPENDED",
   "not_org_member",
+  "forbidden",
   "reload",
   "unavailable",
 ] as const;
@@ -105,6 +106,8 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
   "mfa_reset_required",
   "request_expired",
   "MEMBERSHIP_SUSPENDED",
+  // a host's account refusal without its own code (the SDK's _refusal default)
+  "forbidden",
 ]);
 
 function errorCode(code: string): StepErrorCode {

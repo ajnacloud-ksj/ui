@@ -6,3 +6,5 @@ dist
 next-env.d.ts
 test-results
 playwright-report
+# a byte copy of ajna-cloud-sdk contracts/signin_contract.json (scripts/check-signin-contract.mjs)
+packages/react/src/auth/signin/contract/signin_contract.json
