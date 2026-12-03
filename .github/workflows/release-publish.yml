@@ -46,12 +46,30 @@ jobs:
       - run: pnpm format:check
       - run: pnpm test
       - run: pnpm test:package
-      - name: Pack once and dry-run the publish
+      - run: node --test scripts/check-public-content.test.mjs
+      - name: Pack once
+        id: pack
         run: |
           cd "$PKG_DIR"
           tgz="$(pnpm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
           echo "tarball: $tgz"; echo "sha512: $(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
-          npm publish "$tgz" --dry-run --access public
+      - name: Scan the packed package (internal identifiers + secrets)
+        env:
+          TGZ: ${{ steps.pack.outputs.tgz }}
+          GITLEAKS_VERSION: 8.21.2
+          GITLEAKS_SHA256: 5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
+        run: |
+          node scripts/check-public-content.mjs --tarball "$TGZ"
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          mkdir -p "$RUNNER_TEMP/unpacked" && tar -xzf "$TGZ" -C "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/gitleaks" dir "$RUNNER_TEMP/unpacked" --no-banner --redact --exit-code 1
+      - name: Dry-run the publish
+        env:
+          TGZ: ${{ steps.pack.outputs.tgz }}
+        run: npm publish "$TGZ" --dry-run --access public
 
   publish:
     # Only the release merge ("release: ui vX.Y.Z") on main publishes.
@@ -101,6 +119,19 @@ jobs:
           echo "tarball: $tgz"
           echo "sha512: $(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
           echo "git sha: $GITHUB_SHA"
+
+      - name: Scan the packed package (internal identifiers + secrets)
+        env:
+          TGZ: ${{ steps.pack.outputs.tgz }}
+          GITLEAKS_VERSION: 8.21.2
+          GITLEAKS_SHA256: 5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
+        run: |
+          node scripts/check-public-content.mjs --tarball "$TGZ"
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          mkdir -p "$RUNNER_TEMP/unpacked" && tar -xzf "$TGZ" -C "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/gitleaks" dir "$RUNNER_TEMP/unpacked" --no-banner --redact --exit-code 1
 
       - name: Publish to npm (trusted publishing, no token)
         env:
