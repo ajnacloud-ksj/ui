@@ -308,6 +308,17 @@ describe("httpStepsClient (POST /v1/auth/signin/*)", () => {
     expect(
       await answer(403, { code: "MEMBERSHIP_SUSPENDED" }).post("password", {}),
     ).toMatchObject({ code: "MEMBERSHIP_SUSPENDED" });
+    // a host refusal without its own code (the SDK's default) is its own code, not a reload
+    expect(
+      await answer(403, { code: "forbidden", message: "x" }).post(
+        "password",
+        {},
+      ),
+    ).toMatchObject({ code: "forbidden" });
+    // the session route's token_invalid starts the sign-in again
+    expect(
+      await answer(401, { code: "token_invalid" }).post("password", {}),
+    ).toMatchObject({ code: "session_expired" });
   });
 
   it("maps a 429 without a code to rate_limited, and a network failure to unavailable", async () => {
