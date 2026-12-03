@@ -10,6 +10,7 @@
  */
 import { safeNextPath } from "./http";
 import { expandLoginId, LoginIdError, type LoginIdErrorCode } from "./login-id";
+import { PENDING_REQUEST } from "./pending-request";
 
 export interface OrgLink {
   slug: string;
@@ -96,7 +97,6 @@ export interface SignInMachine {
 }
 
 const SIX_DIGITS = /^\d{6}$/;
-const REQUEST = /^req_[A-Za-z0-9_-]{16,128}$/;
 const BASE32 = /^[A-Z2-7]{16,128}=*$/;
 const KNOWN: ReadonlySet<string> = new Set(STEP_ERROR_CODES);
 /** Codes that end the backend's flow: the page starts again at the password. */
@@ -123,7 +123,8 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
   const given = deps.config.request ?? null;
   // A malformed ?request= is refused, never dropped: signing in to "/" instead of the app the
   // person came from would hide the fault.
-  const badRequest = given !== null && given !== "" && !REQUEST.test(given);
+  const badRequest =
+    given !== null && given !== "" && !PENDING_REQUEST.test(given);
   let request: string | null = badRequest || !given ? null : given;
 
   let state: SignInState = { step: "password" };

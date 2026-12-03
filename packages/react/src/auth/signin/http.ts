@@ -9,6 +9,7 @@
  * is used, its pool. Nothing is derived from the page's own host name.
  */
 import type { OrgLink, StepPath, StepReply, StepsClient } from "./machine";
+import { pendingRequestFrom } from "./pending-request";
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -223,13 +224,19 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
   };
 }
 
+/**
+ * GET /v1/auth/config. On a page that continues a pending sign-in (`?request=req_…`), the id is
+ * sent too: the backend names the app being signed into (branding `display_name`, `app`) only
+ * for a valid pending request. `search` defaults to this page's own query string.
+ */
 export async function fetchAuthConfig(
   pins: ConfigPins,
   fetchImpl: FetchLike = fetch,
+  search: string = globalThis.location?.search ?? "",
 ): Promise<AuthConfig> {
   let response: Response;
   try {
-    response = await fetchImpl(`${apiBaseOf(pins)}/v1/auth/config`, {
+    response = await fetchImpl(authConfigUrl(pins, search), {
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
@@ -247,6 +254,15 @@ export async function fetchAuthConfig(
     throw new ConfigError("config: not JSON");
   }
   return parseAuthConfig(body, pins);
+}
+
+/** The config URL: `<apiBase>/v1/auth/config`, plus `?request=<id>` for a valid pending id. */
+export function authConfigUrl(pins: ConfigPins, search: string): string {
+  const request = pendingRequestFrom(search);
+  const base = `${apiBaseOf(pins)}/v1/auth/config`;
+  return request === null
+    ? base
+    : `${base}?request=${encodeURIComponent(request)}`;
 }
 
 /** A control character (U+0000-U+001F, U+007F) or a backslash anywhere in the value. */
