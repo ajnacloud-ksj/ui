@@ -13,7 +13,7 @@ import { PENDING_REQUEST } from "./pending-request";
  */
 const BACKEND_PARAM = "request";
 const BACKEND_REQUEST_RE = "^req_[A-Za-z0-9_-]{16,128}$";
-const PINS = { logoHosts: [], doorZone: "samagra.cloud", apiBase: "/api" };
+const PINS = { logoHosts: [], doorZone: "example.test", apiBase: "/api" };
 const ID = "req_" + "A".repeat(43);
 
 describe("the /v1/auth/config call shape (contract with the backend)", () => {
@@ -27,7 +27,7 @@ describe("the /v1/auth/config call shape (contract with the backend)", () => {
       () => undefined,
     );
     const [url] = fetchImpl.mock.calls[0] as [string];
-    const parsed = new URL(url, "https://portal.samagra.cloud");
+    const parsed = new URL(url, "https://portal.example.test");
     expect(parsed.pathname).toBe("/api/v1/auth/config");
     expect([...parsed.searchParams.keys()]).toEqual([BACKEND_PARAM]);
     expect(parsed.searchParams.get(BACKEND_PARAM)).toBe(ID);
