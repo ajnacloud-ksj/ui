@@ -2,9 +2,14 @@
 // account id, AWS access key id or internal platform host in a tracked text file. The rules live
 // in .github/public-content-patterns.json; test fakes are allowed only as exact strings.
 //
-//   node scripts/check-public-content.mjs        scan every tracked file
+//   node scripts/check-public-content.mjs                  scan every tracked file
+//   node scripts/check-public-content.mjs --tarball X.tgz  scan every file INSIDE a packed package
+//                                                          (what npm and GitHub Packages receive,
+//                                                          including the built dist/)
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -62,17 +67,55 @@ function trackedFiles() {
     .filter(Boolean);
 }
 
+async function filesUnder(dir) {
+  const out = [];
+  for (const entry of await readdir(dir, {
+    withFileTypes: true,
+    recursive: true,
+  })) {
+    if (entry.isFile())
+      out.push(join(entry.parentPath ?? entry.path, entry.name));
+  }
+  return out;
+}
+
+/** Every hit in a packed package (.tgz): each file inside it, the skip list not applied. */
+export async function scanTarball(tgz, rules) {
+  const dir = await mkdtemp(join(tmpdir(), "public-content-"));
+  try {
+    execFileSync("tar", ["-xzf", tgz, "-C", dir]);
+    const hits = [];
+    for (const path of await filesUnder(dir)) {
+      const bytes = await readFile(path);
+      if (bytes.includes(0)) continue; // binary
+      hits.push(
+        ...scanText(relative(dir, path), bytes.toString("utf8"), rules),
+      );
+    }
+    return hits;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const rules = await loadRules();
   const hits = [];
-  for (const file of trackedFiles()) {
-    if (rules.skip.has(file)) continue;
-    const bytes = await readFile(new URL(file, `file://${ROOT}`));
-    if (bytes.includes(0)) continue; // binary
-    hits.push(...scanText(file, bytes.toString("utf8"), rules));
+  const at = process.argv.indexOf("--tarball");
+  if (at !== -1) {
+    const tgz = process.argv[at + 1];
+    if (!tgz) throw new Error("--tarball needs a .tgz path");
+    hits.push(...(await scanTarball(tgz, rules)));
+  } else {
+    for (const file of trackedFiles()) {
+      if (rules.skip.has(file)) continue;
+      const bytes = await readFile(new URL(file, `file://${ROOT}`));
+      if (bytes.includes(0)) continue; // binary
+      hits.push(...scanText(file, bytes.toString("utf8"), rules));
+    }
   }
   if (hits.length === 0) {
-    console.info("public-content guard: ok");
+    console.info(`public-content guard: ok${at !== -1 ? " (tarball)" : ""}`);
     return;
   }
   for (const hit of hits) {

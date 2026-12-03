@@ -2,9 +2,13 @@
 // so this file never holds an id-shaped string itself (the guard scans this file too). None of
 // the values is real: the pool suffix, the account number and the key are made up.
 import assert from "node:assert/strict";
+import { execFileSync as run } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir as osTmp } from "node:os";
+import { join as pjoin } from "node:path";
 import { test } from "node:test";
 
-import { loadRules, scanText } from "./check-public-content.mjs";
+import { loadRules, scanTarball, scanText } from "./check-public-content.mjs";
 
 const rules = await loadRules();
 const join = (...parts) => parts.join("");
@@ -51,4 +55,46 @@ test("reports the line of each hit", () => {
   const hits = scanText("x.md", `ok\nok\n${PLANTED.account}\n`, rules);
   assert.equal(hits[0].line, 3);
   assert.match(hits[0].rule, /account/);
+});
+
+// The packed package (what the registries receive) is scanned too, built output included.
+
+function tarballWith(files) {
+  const root = mkdtempSync(pjoin(osTmp(), "pc-test-"));
+  const pkg = pjoin(root, "package");
+  mkdirSync(pjoin(pkg, "dist"), { recursive: true });
+  for (const [name, text] of Object.entries(files))
+    writeFileSync(pjoin(pkg, name), text);
+  const tgz = pjoin(root, "p.tgz");
+  run("tar", ["-czf", tgz, "-C", root, "package"]);
+  return tgz;
+}
+
+const planted = {
+  "account id": ["dist/a.js", `const a = "${"1".repeat(12)}";`],
+  "pool id": ["dist/b.js", `x = "ap-south-1_${"Q".repeat(9)}"`],
+  "internal host": ["dist/c.js", `u = "https://api.${"samagra"}.cloud/x"`],
+  arn: ["dist/d.js", `r = "${"arn"}:aws:iam::role/x"`],
+  "ssm path": ["dist/e.js", `p = "/${"ajna"}/apps/portal/dev/config"`],
+};
+
+for (const [what, [file, text]] of Object.entries(planted)) {
+  test(`a packed package with a planted ${what} is refused`, async () => {
+    const hits = await scanTarball(
+      tarballWith({ [file]: text }),
+      await loadRules(),
+    );
+    assert.ok(hits.length >= 1, `expected a hit for ${what}`);
+    assert.equal(hits[0].file, `package/${file}`);
+  });
+}
+
+test("a clean packed package passes, and an allowed test fake stays allowed", async () => {
+  const hits = await scanTarball(
+    tarballWith({
+      "dist/ok.js": 'const pool = "ap-south-1_TESTPOOL0";\nconst n = 42;\n',
+    }),
+    await loadRules(),
+  );
+  assert.deepEqual(hits, []);
 });

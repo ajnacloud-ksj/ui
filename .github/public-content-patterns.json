@@ -21,6 +21,16 @@
       "pattern": "(?<![A-Za-z0-9-])(?:[a-z0-9-]+\\.)*(?:triviz|samagra|varah|ajna)\\.cloud(?![A-Za-z0-9-])",
       "flags": "i",
       "message": "an internal platform host"
+    },
+    {
+      "id": "aws-arn",
+      "message": "an AWS ARN",
+      "pattern": "arn:aws[a-z-]*:"
+    },
+    {
+      "id": "ssm-path",
+      "message": "an internal SSM parameter path (/ajna/...)",
+      "pattern": "(?<![A-Za-z0-9._-])/ajna/[A-Za-z0-9_-]"
     }
   ],
   "allow": [
