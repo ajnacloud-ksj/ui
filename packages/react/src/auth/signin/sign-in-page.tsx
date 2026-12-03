@@ -476,21 +476,25 @@ export function SignInPage({
             <AjnaLogo variant="glyph" color="current" width={32} />
           )}
           <div className="min-w-0">
-            {/* Review M5: the name is the org's own text, so it is labelled as such. */}
+            {/* Review M5: an org's name is the org's own text, so it is labelled as such. With
+                no org (the platform host), the name is the app being signed into. */}
             <p
               className="truncate text-base font-semibold"
               data-testid="signin-org"
             >
-              <span className="font-normal text-ajna-muted-foreground">
-                Organisation:{" "}
-              </span>
+              {config.orgSlug !== null && (
+                <span className="font-normal text-ajna-muted-foreground">
+                  Organisation:{" "}
+                </span>
+              )}
               {brand.displayName}
             </p>
-            {brand.appDisplayName && (
-              <p className="text-xs text-ajna-muted-foreground">
-                {brand.appDisplayName}
-              </p>
-            )}
+            {brand.appDisplayName &&
+              brand.appDisplayName !== brand.displayName && (
+                <p className="text-xs text-ajna-muted-foreground">
+                  {brand.appDisplayName}
+                </p>
+              )}
           </div>
         </header>
         <h1
