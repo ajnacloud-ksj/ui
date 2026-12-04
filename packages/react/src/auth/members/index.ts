@@ -95,3 +95,30 @@ export type {
   ScopeId,
   ScopeKind,
 } from "./scoped/scope-contract";
+
+// The org admin's role builder for one app in that org (§7a).
+export { RoleBuilder } from "./scoped/role-builder";
+export type { RoleBuilderProps } from "./scoped/role-builder";
+export {
+  ROLE_DEFINE_CAPABILITY,
+  ROLE_NAME_PATTERN,
+} from "./scoped/role-contract";
+export type {
+  CapabilityMenu,
+  MenuCapability,
+  RoleInput,
+  StarterRole,
+} from "./scoped/role-contract";
+export {
+  draftProblems,
+  isBaseRoleName,
+  roleChanges,
+  unknownCapabilities,
+} from "./scoped/role-rules";
+export type {
+  DraftContext,
+  DraftProblem,
+  DraftProblemCode,
+  RoleChanges,
+  RoleDraft,
+} from "./scoped/role-rules";

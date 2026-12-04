@@ -3,6 +3,7 @@
  * if it needs one, its own fetch. Every rule lives on the server; this client sends requests
  * and passes the server's error codes through. A code it does not know is named, never mapped.
  */
+import type { CapabilityMenu, RoleInput } from "./role-contract";
 import {
   type AuditPage,
   type InviteInput,
@@ -94,6 +95,16 @@ export interface ScopeMembersApi {
     status: "active" | "suspended",
   ): Promise<Membership>;
   remove(scope: ScopeId, sub: string): Promise<void>;
+  /** Every saved version of one role, newest first as the server gives them. */
+  roleVersions(scope: ScopeId, name: string): Promise<RoleDefinition[]>;
+  /** Creates (`expected_version` 0) or changes a role; the answer is the new version. */
+  putRole(
+    scope: ScopeId,
+    name: string,
+    input: RoleInput,
+  ): Promise<RoleDefinition>;
+  /** The app's generated capability menu; `appNs` is read from a received app scope id. */
+  capabilityMenu(appNs: string): Promise<CapabilityMenu>;
 }
 
 export type ScopeMembersFetch = (
@@ -260,5 +271,23 @@ export function scopeMembersApi({
         `${memberPath(scope, sub)}/${status === "suspended" ? "suspend" : "resume"}`,
       ),
     remove: (scope, sub) => send<void>("DELETE", memberPath(scope, sub)),
+    async roleVersions(scope, name) {
+      const data = await send<{ versions: RoleDefinition[] }>(
+        "GET",
+        scopePath(scope, `/roles/${encodeURIComponent(name)}/versions`),
+      );
+      return data.versions;
+    },
+    putRole: (scope, name, input) =>
+      send<RoleDefinition>(
+        "PUT",
+        scopePath(scope, `/roles/${encodeURIComponent(name)}`),
+        input,
+      ),
+    capabilityMenu: (appNs) =>
+      send<CapabilityMenu>(
+        "GET",
+        `${apiBase}/v1/apps/${encodeURIComponent(appNs)}/capability-menu`,
+      ),
   };
 }

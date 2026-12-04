@@ -88,6 +88,21 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
 - Admin changes need a fresh sign-in (`step_up_until`). The screen checks it every `STEP_UP_TICK_MS` and on window focus.
 - An unknown role or status, and every error code, is its own visible state. A code outside the contract is shown by name.
 
+### The role builder: `RoleBuilder`
+
+`RoleBuilder` is the org admin's role builder for ONE app in that org (contract §7a). The host places it with the app's scope entry from `GET /v1/scopes`:
+
+```tsx
+<RoleBuilder api={api} scope={entry.scope} label={entry.label} />
+```
+
+- It lists the base roles (read-only) and the org's own roles for the app, with the labels of their capabilities and their version.
+- A role is a name, one base role up to the composer's own (the least one preselected), and capabilities from the app's generated menu (`GET /v1/apps/{app_ns}/capability-menu`). The app namespace is read from the received scope id.
+- A capability the composer does not hold is shown but cannot be given. Every problem is named before saving.
+- A save is confirmed (the confirmation lists what changes), sends `expected_version` (0 creates), and makes a new version. A `version_conflict` is its own notice.
+- "Versions" lists every version with who, when and what changed.
+- `roles.define` (a step-up capability) shows the change actions. `members.read` alone shows the roles read-only.
+
 `MembersBlock` goes when its hosts move to the scope API.
 
 ## Tests

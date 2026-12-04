@@ -146,6 +146,37 @@ describe("scopeMembersApi", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("saves a role with its expected version and reads its versions and the menu", async () => {
+    const fetch = fakeFetch(200, { versions: [], capabilities: [] });
+    const api = scopeMembersApi({ apiBase: "/api", fetch, csrf: () => "c1" });
+    await api.putRole("app:acme:pharma_qr", "packer", {
+      base: "member",
+      capabilities: ["app.picking.write"],
+      expected_version: 0,
+    });
+    await api.roleVersions("app:acme:pharma_qr", "packer");
+    await api.capabilityMenu("pharma_qr");
+    expect(
+      fetch.mock.calls.map(([url, init]) => [init?.method, url, init?.body]),
+    ).toEqual([
+      [
+        "PUT",
+        "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer",
+        JSON.stringify({
+          base: "member",
+          capabilities: ["app.picking.write"],
+          expected_version: 0,
+        }),
+      ],
+      [
+        "GET",
+        "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer/versions",
+        undefined,
+      ],
+      ["GET", "/api/v1/apps/pharma_qr/capability-menu", undefined],
+    ]);
+  });
+
   it("passes a contract code through", async () => {
     const api = scopeMembersApi({
       env: "dev",
