@@ -13,6 +13,7 @@ import {
   type AccountMembership,
   type AccountSession,
   type AuthenticatorSetup,
+  type MembershipRecord,
   type Profile,
 } from "./account-contract";
 
@@ -44,14 +45,17 @@ const MESSAGES: Record<Exclude<AccountClientCode, "unexpected">, string> = {
     "Sign in again to make this change: it needs a sign-in from the last hour.",
   forbidden: "You do not have the permission to do this.",
   wrong_password: "The current password is not correct.",
-  password_rule: "The new password does not meet the password rule.",
-  password_reused: "Choose a password that you did not use before.",
-  invalid_code:
+  invalid_password:
+    "The platform did not accept the new password. Choose another one that meets the rule and that you did not use before.",
+  code_mismatch:
     "The code is not correct. Enter the code that your app shows now.",
-  setup_expired: "The set-up took too long. Start again.",
-  session_not_found: "This session has ended already.",
-  contact_admin: "Ask your organisation's admin to help you with this.",
   invalid_value: "A value is not valid. Correct it, then save again.",
+  rate_limited: "Too many tries. Wait a few minutes, then try again.",
+  unavailable: "This is not available right now. Try again in a few minutes.",
+  person_session_required: "Your session ended. Sign in again.",
+  not_supported:
+    "Your sign-in provider manages this. Change it in your organisation's sign-in account.",
+  session_not_found: "This session has ended already.",
   network: "The platform did not answer. Try again in a few minutes.",
   csrf_missing:
     "Your session is missing its security value. Sign in again, then try again.",
@@ -72,19 +76,43 @@ export interface AccountApi {
   profile(): Promise<Profile>;
   updateName(name: string): Promise<void>;
   changePassword(current: string, proposed: string): Promise<void>;
-  /** Step-up: the current password, and the current code when an authenticator exists. */
-  beginAuthenticator(proof: {
-    current_password: string;
-    current_code?: string;
-  }): Promise<AuthenticatorSetup>;
+  /** Needs a sign-in within the last hour (403 `reauth`); no proof in the request. */
+  beginAuthenticator(): Promise<AuthenticatorSetup>;
   verifyAuthenticator(code: string): Promise<void>;
   sessions(): Promise<AccountSession[]>;
   endSession(id: string): Promise<void>;
   signOutEverywhere(): Promise<void>;
+  /** The person's memberships, each named from the cockpit's `GET /v1/scopes`. */
   memberships(): Promise<AccountMembership[]>;
 }
 
 export type AccountApiOptions = PlatformClientOptions;
+
+/** The person's scope names, from `GET /v1/scopes` per org (and once for the platform). */
+async function namesOf(
+  send: <T>(method: string, url: string, body?: unknown) => Promise<T>,
+  apiBase: string,
+  records: readonly MembershipRecord[],
+): Promise<Map<string, string>> {
+  const orgs = [
+    ...new Set(records.map((r) => r.org).filter((o): o is string => !!o)),
+  ];
+  const queries = orgs.map(
+    (org) => `?${new URLSearchParams({ org }).toString()}`,
+  );
+  if (records.some((r) => r.kind === "platform")) queries.push("");
+  const lists = await Promise.all(
+    queries.map((q) =>
+      send<{ scopes: { scope: string; label: string }[] }>(
+        "GET",
+        `${apiBase}/v1/scopes${q}`,
+      ),
+    ),
+  );
+  return new Map(
+    lists.flatMap((l) => l.scopes.map((s) => [s.scope, s.label] as const)),
+  );
+}
 
 export function accountApi(options: AccountApiOptions): AccountApi {
   const me = (rest = "") => `${options.apiBase}/v1/me${rest}`;
@@ -102,8 +130,8 @@ export function accountApi(options: AccountApiOptions): AccountApi {
     async changePassword(current, proposed) {
       await send("POST", me("/change-password"), { current, proposed });
     },
-    beginAuthenticator: (proof) =>
-      send<AuthenticatorSetup>("POST", me("/authenticator/begin"), proof),
+    beginAuthenticator: () =>
+      send<AuthenticatorSetup>("POST", me("/authenticator/begin")),
     async verifyAuthenticator(code) {
       await send("POST", me("/authenticator/verify"), { code });
     },
@@ -121,11 +149,15 @@ export function accountApi(options: AccountApiOptions): AccountApi {
       await send("POST", me("/sign-out-everywhere"));
     },
     async memberships() {
-      const data = await send<{ scopes: AccountMembership[] }>(
+      const data = await send<{ scopes: MembershipRecord[] }>(
         "GET",
         me("/memberships"),
       );
-      return data.scopes;
+      const names = await namesOf(send, options.apiBase, data.scopes);
+      return data.scopes.map((r) => ({
+        ...r,
+        label: names.get(r.scope) ?? null,
+      }));
     },
   };
 }

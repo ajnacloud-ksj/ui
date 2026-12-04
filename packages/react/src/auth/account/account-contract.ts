@@ -4,15 +4,21 @@
  */
 import type { ScopeId, ScopeKind } from "../members/scoped/scope-contract";
 
-/** `GET /v1/me`. */
+/** `GET /v1/me` (roles doc §14c "/v1/me as built"). */
 export interface Profile {
-  sub: string;
+  user_id: string;
   email: string;
   name: string;
   has_authenticator: boolean;
 }
 
-/** `POST /v1/me/authenticator/begin` (after step-up): what the authenticator app scans. */
+/** The longest name `PUT /v1/me` accepts. */
+export const NAME_MAX = 256;
+
+/**
+ * `POST /v1/me/authenticator/begin`: what the authenticator app scans. Its step-up is the §14
+ * one, a sign-in within the last hour (else 403 `reauth`); the request carries no proof.
+ */
 export interface AuthenticatorSetup {
   otpauth_uri: string;
   /** The same secret in text, for typing into the app. */
@@ -32,12 +38,21 @@ export interface AccountSession {
   current: boolean;
 }
 
-/** `GET /v1/me/memberships`: each org and app the person belongs to, with the role. */
-export interface AccountMembership {
+/** One entry of `GET /v1/me/memberships` (the SDK has no display names). */
+export interface MembershipRecord {
   scope: ScopeId;
   kind: ScopeKind;
-  label: string;
+  org: string | null;
+  app_ns: string | null;
   role_name: string;
+}
+
+/**
+ * A membership with its name for people, joined from the cockpit's `GET /v1/scopes` (which owns
+ * names). `label` is null when that list does not name the scope: the screen then says so.
+ */
+export interface AccountMembership extends MembershipRecord {
+  label: string | null;
 }
 
 /** Every error code the `/v1/me…` routes answer. */
@@ -45,12 +60,13 @@ export const ACCOUNT_ERROR_CODES = [
   "reauth",
   "forbidden",
   "wrong_password",
-  "password_rule",
-  "password_reused",
-  "invalid_code",
-  "setup_expired",
-  "session_not_found",
-  "contact_admin",
+  "invalid_password",
+  "code_mismatch",
   "invalid_value",
+  "rate_limited",
+  "unavailable",
+  "person_session_required",
+  "not_supported",
+  "session_not_found",
 ] as const;
 export type AccountErrorCode = (typeof ACCOUNT_ERROR_CODES)[number];
