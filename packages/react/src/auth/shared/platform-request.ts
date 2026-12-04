@@ -1,0 +1,99 @@
+/**
+ * The ONE request helper of the platform screens (Members, Roles, My account, Org settings).
+ * Same-origin JSON with the cookie session. A write without its CSRF value is refused here and
+ * never sent. A server code the caller's contract lists passes through; any other answer is
+ * "unexpected" and keeps the server's own code, never mapped to another one.
+ */
+
+export type PlatformFetch = (
+  url: string,
+  init?: RequestInit,
+) => Promise<Response>;
+
+/** What the host gives a platform client. */
+export interface PlatformClientOptions {
+  /** The host's API base, for example "/api" (no trailing slash). */
+  apiBase: string;
+  fetch?: PlatformFetch;
+  /** Reads the CSRF double-submit value; default: the `__Host-ajna_csrf` cookie. */
+  csrf?: () => string | null;
+}
+
+/** The codes the client itself raises: no answer, no CSRF value, or an off-contract answer. */
+export type ClientCode = "network" | "csrf_missing" | "unexpected";
+
+/** Builds the caller's own error type from a code, the HTTP status and the raw server code. */
+export type ErrorFactory<E extends Error> = (
+  code: string,
+  status: number | null,
+  raw: string | null,
+) => E;
+
+const CSRF_COOKIE = "__Host-ajna_csrf";
+
+export function cookieCsrf(): string | null {
+  if (typeof document === "undefined") return null;
+  for (const part of document.cookie.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === CSRF_COOKIE) return decodeURIComponent(rest.join("="));
+  }
+  return null;
+}
+
+async function errorFrom<E extends Error>(
+  response: Response,
+  known: ReadonlySet<string>,
+  make: ErrorFactory<E>,
+): Promise<E> {
+  const body: unknown = await response.json().catch(() => null);
+  const code =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>).code
+      : undefined;
+  if (typeof code === "string" && known.has(code))
+    return make(code, response.status, null);
+  return make(
+    "unexpected",
+    response.status,
+    typeof code === "string" ? code : `HTTP ${response.status}`,
+  );
+}
+
+/** A `send(method, url, body?)` for one client: its known codes and its error type. */
+export function platformSend<E extends Error>(
+  options: PlatformClientOptions,
+  known: ReadonlySet<string>,
+  make: ErrorFactory<E>,
+) {
+  const fetchImpl: PlatformFetch =
+    options.fetch ?? ((url, init) => fetch(url, init));
+  const csrf = options.csrf ?? cookieCsrf;
+  return async function send<T>(
+    method: string,
+    url: string,
+    body?: unknown,
+  ): Promise<T> {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (method !== "GET") {
+      const token = csrf();
+      if (!token) throw make("csrf_missing", null, null);
+      headers["X-Ajna-CSRF"] = token;
+    }
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method,
+        credentials: "same-origin",
+        redirect: "error",
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw make("network", null, null);
+    }
+    if (!response.ok) throw await errorFrom(response, known, make);
+    if (response.status === 204) return undefined as T;
+    return (await response.json()) as T;
+  };
+}

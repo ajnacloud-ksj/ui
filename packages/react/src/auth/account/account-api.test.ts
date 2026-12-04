@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  passwordRuleProblems,
+  passwordRuleText,
+} from "../shared/password-rule";
+import { fakeOneTimeCode, fakePassword } from "../testing/fakes";
+import { accountApi, AccountError, accountErrorMessage } from "./account-api";
+
+function fakeFetch(status: number, body: unknown) {
+  return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+    async () =>
+      new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
+}
+
+describe("accountApi", () => {
+  it("sends each own-account call with the agreed verb, path and body", async () => {
+    const fetch = fakeFetch(200, { sessions: [], scopes: [] });
+    const api = accountApi({ apiBase: "/api", fetch, csrf: () => "c1" });
+    const [current, proposed] = [fakePassword(), fakePassword()];
+    const [oldCode, newCode] = [fakeOneTimeCode(), fakeOneTimeCode()];
+    await api.updateName("Ana");
+    await api.changePassword(current, proposed);
+    await api.beginAuthenticator({
+      current_password: current,
+      current_code: oldCode,
+    });
+    await api.verifyAuthenticator(newCode);
+    await api.sessions();
+    await api.endSession("s/1");
+    await api.signOutEverywhere();
+    await api.memberships();
+    expect(
+      fetch.mock.calls.map(([url, init]) => [init?.method, url, init?.body]),
+    ).toEqual([
+      ["PUT", "/api/v1/me", JSON.stringify({ name: "Ana" })],
+      [
+        "POST",
+        "/api/v1/me/change-password",
+        JSON.stringify({ current, proposed }),
+      ],
+      [
+        "POST",
+        "/api/v1/me/authenticator/begin",
+        JSON.stringify({ current_password: current, current_code: oldCode }),
+      ],
+      [
+        "POST",
+        "/api/v1/me/authenticator/verify",
+        JSON.stringify({ code: newCode }),
+      ],
+      ["GET", "/api/v1/me/sessions", undefined],
+      ["DELETE", "/api/v1/me/sessions/s%2F1", undefined],
+      ["POST", "/api/v1/me/sign-out-everywhere", undefined],
+      ["GET", "/api/v1/me/memberships", undefined],
+    ]);
+  });
+
+  it("refuses a write with no CSRF value and sends nothing", async () => {
+    const fetch = fakeFetch(200, {});
+    const api = accountApi({ apiBase: "", fetch, csrf: () => null });
+    await expect(api.signOutEverywhere()).rejects.toMatchObject({
+      code: "csrf_missing",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("passes a contract code through and names any other", async () => {
+    const wrong = accountApi({
+      apiBase: "",
+      fetch: fakeFetch(400, { code: "wrong_password" }),
+      csrf: () => "c1",
+    });
+    await expect(
+      wrong.changePassword(fakePassword(), fakePassword()),
+    ).rejects.toMatchObject({
+      code: "wrong_password",
+    });
+    const odd = accountApi({
+      apiBase: "",
+      fetch: fakeFetch(500, { code: "x9" }),
+    });
+    const error = await odd.profile().catch((e: unknown) => e);
+    expect(accountErrorMessage(error)).toBe(
+      "Unexpected answer from the platform (x9).",
+    );
+  });
+
+  it("has a sentence for every code", () => {
+    for (const code of [
+      "reauth",
+      "forbidden",
+      "wrong_password",
+      "password_rule",
+      "password_reused",
+      "invalid_code",
+      "setup_expired",
+      "session_not_found",
+      "contact_admin",
+      "invalid_value",
+      "network",
+      "csrf_missing",
+    ] as const)
+      expect(accountErrorMessage(new AccountError(code))).toMatch(/\.$/);
+  });
+});
+
+describe("the password rule", () => {
+  const policy = {
+    minLength: 12,
+    requireUpper: true,
+    requireLower: true,
+    requireDigit: true,
+    requireSymbol: false,
+  };
+
+  it("says the rule in words, or says the server checks it", () => {
+    expect(passwordRuleText(policy)).toBe(
+      "Use at least 12 characters, an upper-case letter, a lower-case letter, a number.",
+    );
+    expect(passwordRuleText(null)).toContain("organisation's rules");
+  });
+
+  it("names what a password misses, and nothing for an unknown rule", () => {
+    expect(passwordRuleProblems(policy, "a".repeat(5))).toEqual([
+      "at least 12 characters",
+      "an upper-case letter",
+      "a number",
+    ]);
+    expect(passwordRuleProblems(policy, fakePassword())).toEqual([]);
+    expect(passwordRuleProblems(null, "x")).toEqual([]);
+  });
+});
