@@ -6,11 +6,12 @@ import type { AuditPage, Me, ScopeId } from "../members/scoped/scope-contract";
 import {
   type ClientCode,
   type PlatformClientOptions,
-  type PlatformFetch,
   platformSend,
 } from "../shared/platform-request";
 import {
-  type LogoUpload,
+  LOGO_MAX_BYTES,
+  LOGO_TYPES,
+  type LogoSaved,
   type OrgSettings,
   type SettingChanges,
   SETTINGS_ERROR_CODES,
@@ -19,8 +20,28 @@ import {
 
 const KNOWN = new Set<string>(SETTINGS_ERROR_CODES);
 
+const LOGO_TYPE_NAMES = "PNG, JPEG or WebP";
+const SVG = "image/svg+xml";
+
+/**
+ * The reason a logo file cannot be uploaded, or null. SVG is refused by name (a script can hide
+ * in an SVG); so is any other type, or a file over the size. The server checks all of it again.
+ */
+export function logoRefusal(file: {
+  type: string;
+  size: number;
+}): OrgSettingsError | null {
+  if (file.type === SVG)
+    return new OrgSettingsError("logo_type_refused", null, SVG);
+  if (!(LOGO_TYPES as readonly string[]).includes(file.type))
+    return new OrgSettingsError("logo_type_refused", null, file.type);
+  if (file.size > LOGO_MAX_BYTES)
+    return new OrgSettingsError("logo_too_large", null, String(file.size));
+  return null;
+}
+
 export type SettingsClientCode =
-  SettingsErrorCode | ClientCode | "upload_failed";
+  SettingsErrorCode | ClientCode | "logo_type_refused" | "logo_too_large";
 
 export class OrgSettingsError extends Error {
   readonly code: SettingsClientCode;
@@ -63,7 +84,8 @@ const MESSAGES: Record<
   not_member: "This person is not a member here.",
   base_role_read_only: "The base roles cannot be changed.",
   logo_rejected: "The platform did not accept this image. Use another one.",
-  upload_failed: "The image did not upload. Try again.",
+  logo_type_refused: `Use a ${LOGO_TYPE_NAMES} image. An SVG image is never accepted.`,
+  logo_too_large: `The image is too large. Use one of at most ${LOGO_MAX_BYTES / 1024} KB.`,
   network: "The platform did not answer. Try again in a few minutes.",
   csrf_missing:
     "Your session is missing its security value. Sign in again, then try again.",
@@ -91,8 +113,8 @@ export interface OrgSettingsApi {
     expectedVersion: number,
     reason?: string,
   ): Promise<OrgSettings>;
-  /** Asks for an upload address, puts the file there, and gives back its public address. */
-  uploadLogo(scope: ScopeId, file: File): Promise<string>;
+  /** Sends the image to the platform API, which stores it and saves it as the org's logo. */
+  uploadLogo(scope: ScopeId, file: File): Promise<LogoSaved>;
   audit(scope: ScopeId): Promise<AuditPage>;
 }
 
@@ -112,8 +134,6 @@ export function orgSettingsApi(options: OrgSettingsApiOptions): OrgSettingsApi {
         typeof detail?.field === "string" ? detail.field : null,
       ),
   );
-  const fetchImpl: PlatformFetch =
-    options.fetch ?? ((url, init) => fetch(url, init));
   return {
     me: (scope) => send<Me>("GET", path(scope, "/me")),
     settings: (scope) => send<OrgSettings>("GET", path(scope, "/settings")),
@@ -124,26 +144,9 @@ export function orgSettingsApi(options: OrgSettingsApiOptions): OrgSettingsApi {
         ...(reason ? { reason } : {}),
       }),
     async uploadLogo(scope, file) {
-      const upload = await send<LogoUpload>(
-        "POST",
-        path(scope, "/settings/logo-upload"),
-        { content_type: file.type, size: file.size },
-      );
-      // The upload address is the storage's own, signed for this one file: no credentials.
-      let response: Response;
-      try {
-        response = await fetchImpl(upload.upload_url, {
-          method: "PUT",
-          credentials: "omit",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-      } catch {
-        throw new OrgSettingsError("upload_failed");
-      }
-      if (!response.ok)
-        throw new OrgSettingsError("upload_failed", response.status);
-      return upload.public_url;
+      const refused = logoRefusal(file);
+      if (refused) throw refused;
+      return send<LogoSaved>("PUT", path(scope, "/settings/logo"), file);
     },
     audit: (scope) => send<AuditPage>("GET", path(scope, "/audit")),
   };

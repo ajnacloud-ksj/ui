@@ -83,7 +83,10 @@ export function platformSend<E extends Error>(
       if (!token) throw make("csrf_missing", null, null);
       headers["X-Ajna-CSRF"] = token;
     }
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    // A file goes as it is, with its own type; anything else goes as JSON.
+    const file = typeof Blob !== "undefined" && body instanceof Blob;
+    if (body !== undefined)
+      headers["Content-Type"] = file ? body.type : "application/json";
     let response: Response;
     try {
       response = await fetchImpl(url, {
@@ -91,7 +94,8 @@ export function platformSend<E extends Error>(
         credentials: "same-origin",
         redirect: "error",
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body:
+          body === undefined ? undefined : file ? body : JSON.stringify(body),
       });
     } catch {
       throw make("network", null, null);

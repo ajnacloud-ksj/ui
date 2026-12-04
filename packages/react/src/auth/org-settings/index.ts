@@ -1,6 +1,7 @@
 export { OrgSettingsScreen } from "./org-settings-screen";
 export type { OrgSettingsScreenProps } from "./org-settings-screen";
 export {
+  logoRefusal,
   OrgSettingsError,
   orgSettingsApi,
   orgSettingsErrorMessage,
@@ -11,12 +12,14 @@ export type {
   SettingsClientCode,
 } from "./settings-api";
 export {
+  LOGO_MAX_BYTES,
+  LOGO_TYPES,
   SETTING_SOURCES,
   SETTINGS_ERROR_CODES,
   WRITABLE_FIELDS,
 } from "./settings-contract";
 export type {
-  LogoUpload,
+  LogoSaved,
   OrgSettings,
   OrgSettingsValues,
   SettingChanges,

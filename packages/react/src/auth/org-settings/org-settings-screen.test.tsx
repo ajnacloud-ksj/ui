@@ -41,7 +41,10 @@ function fakeApi(me: Me | Error = ADMIN, settings = SETTINGS): OrgSettingsApi {
     }),
     settings: vi.fn(async () => settings),
     save: vi.fn(async () => ({ ...settings, version: settings.version + 1 })),
-    uploadLogo: vi.fn(async () => "https://files.example.test/logo.png"),
+    uploadLogo: vi.fn(async () => ({
+      logo_url: "https://cdn.example.test/acme/logo.png",
+      version: settings.version + 1,
+    })),
     audit: vi.fn(async () => ({
       entries: [
         {
@@ -168,7 +171,7 @@ describe("changes", () => {
     expect(api.save).toHaveBeenCalledWith(SCOPE, { display_name: "" }, 4);
   });
 
-  it("uploads a logo only after the confirmation, then saves its address", async () => {
+  it("uploads a logo only after the confirmation; the upload saves it", async () => {
     const api = fakeApi();
     await show(api);
     await userEvent.upload(
@@ -177,12 +180,19 @@ describe("changes", () => {
     );
     expect(api.uploadLogo).not.toHaveBeenCalled();
     await confirm();
-    expect(api.uploadLogo).toHaveBeenCalled();
-    expect(api.save).toHaveBeenCalledWith(
-      SCOPE,
-      { logo_url: "https://files.example.test/logo.png" },
-      4,
-    );
+    expect(api.uploadLogo).toHaveBeenCalledWith(SCOPE, expect.any(File));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("offers only the explicit image types, never SVG", async () => {
+    await show(fakeApi());
+    const accept = input("org-settings-logo-file").accept;
+    expect(accept.split(",")).toEqual([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ]);
+    expect(accept).not.toContain("svg");
   });
 
   it("shows a version conflict as its own notice", async () => {

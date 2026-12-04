@@ -7,10 +7,11 @@ import { Field, FieldDescription, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 import { Switch } from "@/components/switch";
 
-import type {
-  OrgSettings,
-  SettingField,
-  SettingSource,
+import {
+  LOGO_TYPES,
+  type OrgSettings,
+  type SettingField,
+  type SettingSource,
 } from "./settings-contract";
 import type { FieldProblem, SettingsDraft } from "./settings-rules";
 
@@ -153,7 +154,7 @@ export function SettingsFields({
           <input
             id={`${id}-logo`}
             type="file"
-            accept="image/*"
+            accept={LOGO_TYPES.join(",")}
             onChange={pickLogo}
             data-testid="org-settings-logo-file"
           />
