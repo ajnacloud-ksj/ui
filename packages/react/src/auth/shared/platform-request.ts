@@ -27,6 +27,8 @@ export type ErrorFactory<E extends Error> = (
   code: string,
   status: number | null,
   raw: string | null,
+  /** The error answer's body (for example `{code, field}`), when there is one. */
+  detail?: Readonly<Record<string, unknown>>,
 ) => E;
 
 const CSRF_COOKIE = "__Host-ajna_csrf";
@@ -46,16 +48,18 @@ async function errorFrom<E extends Error>(
   make: ErrorFactory<E>,
 ): Promise<E> {
   const body: unknown = await response.json().catch(() => null);
-  const code =
+  const detail =
     typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>).code
-      : undefined;
+      ? (body as Record<string, unknown>)
+      : {};
+  const code = detail.code;
   if (typeof code === "string" && known.has(code))
-    return make(code, response.status, null);
+    return make(code, response.status, null, detail);
   return make(
     "unexpected",
     response.status,
     typeof code === "string" ? code : `HTTP ${response.status}`,
+    detail,
   );
 }
 
@@ -79,7 +83,10 @@ export function platformSend<E extends Error>(
       if (!token) throw make("csrf_missing", null, null);
       headers["X-Ajna-CSRF"] = token;
     }
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    // A file goes as it is, with its own type; anything else goes as JSON.
+    const file = typeof Blob !== "undefined" && body instanceof Blob;
+    if (body !== undefined)
+      headers["Content-Type"] = file ? body.type : "application/json";
     let response: Response;
     try {
       response = await fetchImpl(url, {
@@ -87,7 +94,8 @@ export function platformSend<E extends Error>(
         credentials: "same-origin",
         redirect: "error",
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body:
+          body === undefined ? undefined : file ? body : JSON.stringify(body),
       });
     } catch {
       throw make("network", null, null);
