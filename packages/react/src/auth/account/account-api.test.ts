@@ -20,7 +20,12 @@ function fakeFetch(status: number, body: unknown) {
 describe("accountApi", () => {
   it("sends each own-account call with the agreed verb, path and body", async () => {
     const fetch = fakeFetch(200, { sessions: [], scopes: [] });
-    const api = accountApi({ apiBase: "/api", fetch, csrf: () => "c1" });
+    const api = accountApi({
+      env: "dev",
+      apiBase: "/api",
+      fetch,
+      csrf: () => "c1",
+    });
     // (memberships: an empty list asks the cockpit for no names)
     const [current, proposed] = [fakePassword(), fakePassword()];
     const [oldCode, newCode] = [fakeOneTimeCode(), fakeOneTimeCode()];
@@ -85,7 +90,7 @@ describe("accountApi", () => {
           },
         ],
       },
-      "/v1/scopes?org=acme": {
+      "/v1/scopes?org=acme&env=dev": {
         scopes: [
           { scope: "org:acme", kind: "org", label: "Acme" },
           {
@@ -101,14 +106,34 @@ describe("accountApi", () => {
       async (url) =>
         new Response(JSON.stringify(answers[url]), { status: 200 }),
     );
-    const list = await accountApi({ apiBase: "", fetch }).memberships();
+    const list = await accountApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+    }).memberships();
     expect(list.map((m) => m.label)).toEqual(["Acme", "Pharma QR", null]);
     expect(fetch).toHaveBeenCalledTimes(2);
+    // the person's own route takes no env; the cockpit's name lookup does
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/me/memberships",
+      "/v1/scopes?org=acme&env=dev",
+    ]);
+  });
+
+  it("refuses to build without a known env, by name", () => {
+    expect(() =>
+      accountApi({ env: undefined as unknown as "dev", apiBase: "" }),
+    ).toThrow(/needs env "dev" or "prod"/);
   });
 
   it("refuses a write with no CSRF value and sends nothing", async () => {
     const fetch = fakeFetch(200, {});
-    const api = accountApi({ apiBase: "", fetch, csrf: () => null });
+    const api = accountApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => null,
+    });
     await expect(api.signOutEverywhere()).rejects.toMatchObject({
       code: "csrf_missing",
     });
@@ -117,6 +142,7 @@ describe("accountApi", () => {
 
   it("passes a contract code through and names any other", async () => {
     const wrong = accountApi({
+      env: "dev",
       apiBase: "",
       fetch: fakeFetch(400, { code: "wrong_password" }),
       csrf: () => "c1",
@@ -127,6 +153,7 @@ describe("accountApi", () => {
       code: "wrong_password",
     });
     const odd = accountApi({
+      env: "dev",
       apiBase: "",
       fetch: fakeFetch(500, { code: "x9" }),
     });

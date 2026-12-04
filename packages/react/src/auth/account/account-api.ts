@@ -2,6 +2,8 @@
  * The client for the signed-in person's own routes (`/v1/me…`). Built on the shared platform
  * request: cookie session, CSRF on every write, server codes passed through by name.
  */
+import { checkEnv, withEnv } from "../members/scoped/scope-api";
+import type { ScopeEnv } from "../members/scoped/scope-contract";
 import {
   type ClientCode,
   type PlatformClientOptions,
@@ -90,12 +92,17 @@ export interface AccountApi {
   memberships(): Promise<AccountMembership[]>;
 }
 
-export type AccountApiOptions = PlatformClientOptions;
+export interface AccountApiOptions extends PlatformClientOptions {
+  /** The host's env, for the cockpit's `GET /v1/scopes` name lookup only: the person's own
+   *  `/v1/me…` routes are served by the host of one env and take none. Required, no default. */
+  env: ScopeEnv;
+}
 
 /** The person's scope names, from `GET /v1/scopes` per org (and once for the platform). */
 async function namesOf(
   send: <T>(method: string, url: string, body?: unknown) => Promise<T>,
   apiBase: string,
+  env: ScopeEnv,
   records: readonly MembershipRecord[],
 ): Promise<Map<string, string>> {
   const orgs = [
@@ -109,7 +116,7 @@ async function namesOf(
     queries.map((q) =>
       send<{ scopes: { scope: string; label: string }[] }>(
         "GET",
-        `${apiBase}/v1/scopes${q}`,
+        withEnv(`${apiBase}/v1/scopes${q}`, env),
       ),
     ),
   );
@@ -119,6 +126,7 @@ async function namesOf(
 }
 
 export function accountApi(options: AccountApiOptions): AccountApi {
+  const env = checkEnv(options.env);
   const me = (rest = "") => `${options.apiBase}/v1/me${rest}`;
   const send = platformSend(
     options,
@@ -157,7 +165,7 @@ export function accountApi(options: AccountApiOptions): AccountApi {
         "GET",
         me("/memberships"),
       );
-      const names = await namesOf(send, options.apiBase, data.scopes);
+      const names = await namesOf(send, options.apiBase, env, data.scopes);
       return data.scopes.map((r) => ({
         ...r,
         label: names.get(r.scope) ?? null,

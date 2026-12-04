@@ -108,7 +108,9 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
 
 ## `./account`
 
-`AccountScreen` is ONE My account screen for the signed-in person (design: `portal-org-settings-my-account.md` §1, routes: roles doc §14c). The host gives `accountApi({ apiBase })` and the `passwordPolicy` of `GET /v1/auth/config`:
+`env` (`"dev"` or `"prod"`, required, no default) is used only for the cockpit's `GET /v1/scopes?env=` name lookup of the memberships. The person's own `/v1/me…` routes are served by the host of one env and take none.
+
+`AccountScreen` is ONE My account screen for the signed-in person (design: `portal-org-settings-my-account.md` §1, routes: roles doc §14c). The host gives `accountApi({ apiBase, env })` and the `passwordPolicy` of `GET /v1/auth/config`:
 
 - the profile: the email (read-only) and the name;
 - the password: the current and the new password, under the platform rule;
