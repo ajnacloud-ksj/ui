@@ -12,6 +12,7 @@ import {
   type AccountErrorCode,
   type AccountMembership,
   type AccountSession,
+  type AuthenticatorProof,
   type AuthenticatorSetup,
   type MembershipRecord,
   type Profile,
@@ -76,8 +77,11 @@ export interface AccountApi {
   profile(): Promise<Profile>;
   updateName(name: string): Promise<void>;
   changePassword(current: string, proposed: string): Promise<void>;
-  /** Needs a sign-in within the last hour (403 `reauth`); no proof in the request. */
-  beginAuthenticator(): Promise<AuthenticatorSetup>;
+  /**
+   * Needs a sign-in within the last hour (403 `reauth`) AND a re-proof: the current password,
+   * plus a code from the CURRENT authenticator when one exists (ROLES_MIGRATION.md §8).
+   */
+  beginAuthenticator(proof: AuthenticatorProof): Promise<AuthenticatorSetup>;
   verifyAuthenticator(code: string): Promise<void>;
   sessions(): Promise<AccountSession[]>;
   endSession(id: string): Promise<void>;
@@ -130,8 +134,8 @@ export function accountApi(options: AccountApiOptions): AccountApi {
     async changePassword(current, proposed) {
       await send("POST", me("/change-password"), { current, proposed });
     },
-    beginAuthenticator: () =>
-      send<AuthenticatorSetup>("POST", me("/authenticator/begin")),
+    beginAuthenticator: (proof) =>
+      send<AuthenticatorSetup>("POST", me("/authenticator/begin"), proof),
     async verifyAuthenticator(code) {
       await send("POST", me("/authenticator/verify"), { code });
     },

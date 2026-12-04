@@ -110,7 +110,7 @@ const api = scopeMembersApi({ apiBase: "/api" });
 
 - the profile: the email (read-only) and the name;
 - the password: the current and the new password, under the platform rule;
-- the authenticator: add or replace it (a replace is confirmed); the step-up is a sign-in within the last hour; there is no removal;
+- the authenticator: add or replace it after a re-proof (the current password, plus the current code when one exists; a replace is confirmed) and within an hour of signing in; there is no removal;
 - the sessions: "Sign out everywhere" always; each recorded sign-in, with "this session", and end one (each is confirmed). The list loads on its own, so a list that is not served never blocks the screen;
 - the memberships: each org and app with its role, named from the cockpit's `GET /v1/scopes` (a scope it does not name says so); `onOpenMembership` lets the host open one.
 
