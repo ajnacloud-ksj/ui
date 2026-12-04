@@ -6,12 +6,13 @@ The Ajna platform sign-in, the app session and the Members block. They ship insi
 - no design component imports from this folder (`auth-boundary.test.ts` fails otherwise);
 - the three subpath exports are the only public surface: nothing here is in the root `@ajnacloud/ui` entry.
 
-| Import                  | Who uses it                                                  | What it is                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `@ajnacloud/ui/signin`  | the platform sign-in hosts only (the portal and the cockpit) | the sign-in screens, on the host's own steps routes (`POST /v1/auth/signin/*`); no identity-provider code                    |
-| `@ajnacloud/ui/session` | every app UI                                                 | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
-| `@ajnacloud/ui/members` | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
-| `@ajnacloud/ui/account` | the portal, the cockpit and the apps                         | `AccountScreen` and `accountApi()` for the person's own `/v1/me…` routes                                                     |
+| Import                       | Who uses it                                                  | What it is                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `@ajnacloud/ui/signin`       | the platform sign-in hosts only (the portal and the cockpit) | the sign-in screens, on the host's own steps routes (`POST /v1/auth/signin/*`); no identity-provider code                    |
+| `@ajnacloud/ui/session`      | every app UI                                                 | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
+| `@ajnacloud/ui/members`      | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
+| `@ajnacloud/ui/account`      | the portal, the cockpit and the apps                         | `AccountScreen` and `accountApi()` for the person's own `/v1/me…` routes                                                     |
+| `@ajnacloud/ui/org-settings` | the portal                                                   | `OrgSettingsScreen` and `orgSettingsApi()` for an org's `/v1/scopes/{scope}/settings`                                        |
 
 **Optional peer:** `axios` (only the `./session` interceptor). The package has no identity-provider SDK: `./signin` talks only to the host's own backend.
 
@@ -119,6 +120,17 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
 - the memberships: each org and app with its role, named from the cockpit's `GET /v1/scopes` (a scope it does not name says so); `onOpenMembership` lets the host open one.
 
 `parts` leaves parts out (for example, an app shows only the password and the authenticator). Every error code is its own sentence; a code outside the contract is shown by name.
+
+## `./org-settings`
+
+`OrgSettingsScreen` is ONE Org settings screen for an org admin (design: `portal-org-settings-my-account.md` §2, routes: roles doc §14c). The host passes the org's entry from `GET /v1/scopes` and `orgSettingsApi({ apiBase })`:
+
+- the org name, the primary colour and the logo, each with the source of its value (org value, onboarding value or default); "Use the default" clears the org value;
+- the org door, read-only, with a copy button;
+- the security option "Every member must use an authenticator" (a member without one gets an emailed code at the next sign-in, then adds an authenticator);
+- the audit trail with `audit.read`.
+
+`settings.write` (a step-up capability) shows the changes; `scope.read` alone shows the values read-only. Only the changed values are saved, with `expected_version`, after a confirmation. A logo is uploaded only after the confirmation. A value source outside the contract stops every change, by name.
 
 ## Tests
 

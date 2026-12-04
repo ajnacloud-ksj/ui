@@ -265,6 +265,10 @@
       "types": "./dist/account.d.ts",
       "import": "./dist/account.js"
     },
+    "./org-settings": {
+      "types": "./dist/org-settings.d.ts",
+      "import": "./dist/org-settings.js"
+    },
     "./primitives": {
       "types": "./dist/primitives.d.ts",
       "import": "./dist/primitives.js"

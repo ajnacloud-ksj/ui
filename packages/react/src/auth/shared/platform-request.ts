@@ -27,6 +27,8 @@ export type ErrorFactory<E extends Error> = (
   code: string,
   status: number | null,
   raw: string | null,
+  /** The error answer's body (for example `{code, field}`), when there is one. */
+  detail?: Readonly<Record<string, unknown>>,
 ) => E;
 
 const CSRF_COOKIE = "__Host-ajna_csrf";
@@ -46,16 +48,18 @@ async function errorFrom<E extends Error>(
   make: ErrorFactory<E>,
 ): Promise<E> {
   const body: unknown = await response.json().catch(() => null);
-  const code =
+  const detail =
     typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>).code
-      : undefined;
+      ? (body as Record<string, unknown>)
+      : {};
+  const code = detail.code;
   if (typeof code === "string" && known.has(code))
-    return make(code, response.status, null);
+    return make(code, response.status, null, detail);
   return make(
     "unexpected",
     response.status,
     typeof code === "string" ? code : `HTTP ${response.status}`,
+    detail,
   );
 }
 

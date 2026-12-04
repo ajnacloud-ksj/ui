@@ -1,0 +1,150 @@
+/**
+ * The client for an org's settings (`/v1/scopes/{scope}/settings…`). Built on the shared
+ * platform request: cookie session, CSRF on every write, server codes passed through by name.
+ */
+import type { AuditPage, Me, ScopeId } from "../members/scoped/scope-contract";
+import {
+  type ClientCode,
+  type PlatformClientOptions,
+  type PlatformFetch,
+  platformSend,
+} from "../shared/platform-request";
+import {
+  type LogoUpload,
+  type OrgSettings,
+  type SettingChanges,
+  SETTINGS_ERROR_CODES,
+  type SettingsErrorCode,
+} from "./settings-contract";
+
+const KNOWN = new Set<string>(SETTINGS_ERROR_CODES);
+
+export type SettingsClientCode =
+  SettingsErrorCode | ClientCode | "upload_failed";
+
+export class OrgSettingsError extends Error {
+  readonly code: SettingsClientCode;
+  readonly status: number | null;
+  /** The server's own code when it is outside the contract (or the HTTP status). */
+  readonly raw: string | null;
+  /** For `invalid_value`: the field the server refused. */
+  readonly field: string | null;
+
+  constructor(
+    code: SettingsClientCode,
+    status: number | null = null,
+    raw: string | null = null,
+    field: string | null = null,
+  ) {
+    super(code);
+    this.name = "OrgSettingsError";
+    this.code = code;
+    this.status = status;
+    this.raw = raw;
+    this.field = field;
+  }
+}
+
+const MESSAGES: Record<
+  Exclude<SettingsClientCode, "unexpected" | "invalid_value">,
+  string
+> = {
+  reauth:
+    "Sign in again to change the settings: a change needs a sign-in from the last hour.",
+  forbidden: "You do not have the permission to change the settings here.",
+  version_conflict:
+    "Someone else changed the settings at the same time. Refresh, then try again.",
+  unknown_role: "That role is not defined here.",
+  unknown_capability: "That capability is not defined here.",
+  unknown_scope: "This org does not exist, or you cannot open it.",
+  above_own_role: "You cannot give a role above your own.",
+  last_owner: "This is the last owner. Make someone else an owner first.",
+  invite_exists: "This person already has an open invitation.",
+  not_member: "This person is not a member here.",
+  base_role_read_only: "The base roles cannot be changed.",
+  logo_rejected: "The platform did not accept this image. Use another one.",
+  upload_failed: "The image did not upload. Try again.",
+  network: "The platform did not answer. Try again in a few minutes.",
+  csrf_missing:
+    "Your session is missing its security value. Sign in again, then try again.",
+};
+
+/** The sentence for an error from this client (or any other thrown value). */
+export function orgSettingsErrorMessage(error: unknown): string {
+  if (error instanceof OrgSettingsError) {
+    if (error.code === "unexpected")
+      return `Unexpected answer from the platform (${error.raw ?? "no code"}).`;
+    if (error.code === "invalid_value")
+      return `The platform did not accept the value of "${error.field ?? "a field"}". Correct it, then save again.`;
+    return MESSAGES[error.code];
+  }
+  if (error instanceof Error) return error.message;
+  return "Unexpected error.";
+}
+
+export interface OrgSettingsApi {
+  me(scope: ScopeId): Promise<Me>;
+  settings(scope: ScopeId): Promise<OrgSettings>;
+  save(
+    scope: ScopeId,
+    changes: SettingChanges,
+    expectedVersion: number,
+    reason?: string,
+  ): Promise<OrgSettings>;
+  /** Asks for an upload address, puts the file there, and gives back its public address. */
+  uploadLogo(scope: ScopeId, file: File): Promise<string>;
+  audit(scope: ScopeId): Promise<AuditPage>;
+}
+
+export type OrgSettingsApiOptions = PlatformClientOptions;
+
+export function orgSettingsApi(options: OrgSettingsApiOptions): OrgSettingsApi {
+  const path = (scope: ScopeId, rest: string) =>
+    `${options.apiBase}/v1/scopes/${encodeURIComponent(scope)}${rest}`;
+  const send = platformSend(
+    options,
+    KNOWN,
+    (code, status, raw, detail) =>
+      new OrgSettingsError(
+        code as SettingsClientCode,
+        status,
+        raw,
+        typeof detail?.field === "string" ? detail.field : null,
+      ),
+  );
+  const fetchImpl: PlatformFetch =
+    options.fetch ?? ((url, init) => fetch(url, init));
+  return {
+    me: (scope) => send<Me>("GET", path(scope, "/me")),
+    settings: (scope) => send<OrgSettings>("GET", path(scope, "/settings")),
+    save: (scope, changes, expectedVersion, reason) =>
+      send<OrgSettings>("PUT", path(scope, "/settings"), {
+        changes,
+        expected_version: expectedVersion,
+        ...(reason ? { reason } : {}),
+      }),
+    async uploadLogo(scope, file) {
+      const upload = await send<LogoUpload>(
+        "POST",
+        path(scope, "/settings/logo-upload"),
+        { content_type: file.type, size: file.size },
+      );
+      // The upload address is the storage's own, signed for this one file: no credentials.
+      let response: Response;
+      try {
+        response = await fetchImpl(upload.upload_url, {
+          method: "PUT",
+          credentials: "omit",
+          headers: { "Content-Type": file.type },
+          body: file,
+        });
+      } catch {
+        throw new OrgSettingsError("upload_failed");
+      }
+      if (!response.ok)
+        throw new OrgSettingsError("upload_failed", response.status);
+      return upload.public_url;
+    },
+    audit: (scope) => send<AuditPage>("GET", path(scope, "/audit")),
+  };
+}
