@@ -3,6 +3,11 @@
  * if it needs one, its own fetch. Every rule lives on the server; this client sends requests
  * and passes the server's error codes through. A code it does not know is named, never mapped.
  */
+import {
+  type PlatformClientOptions,
+  type PlatformFetch,
+  platformSend,
+} from "../../shared/platform-request";
 import type { CapabilityMenu, RoleInput } from "./role-contract";
 import {
   type AuditPage,
@@ -102,80 +107,23 @@ export interface ScopeMembersApi {
   capabilityMenu(appNs: string): Promise<CapabilityMenu>;
 }
 
-export type ScopeMembersFetch = (
-  url: string,
-  init?: RequestInit,
-) => Promise<Response>;
+export type ScopeMembersFetch = PlatformFetch;
+export type ScopeMembersApiOptions = PlatformClientOptions;
 
-export interface ScopeMembersApiOptions {
-  /** The host's API base, for example "/api" (no trailing slash). */
-  apiBase: string;
-  fetch?: ScopeMembersFetch;
-  /** Reads the CSRF double-submit value; default: the `__Host-ajna_csrf` cookie. */
-  csrf?: () => string | null;
-}
-
-const CSRF_COOKIE = "__Host-ajna_csrf";
-
-function cookieCsrf(): string | null {
-  if (typeof document === "undefined") return null;
-  for (const part of document.cookie.split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === CSRF_COOKIE) return decodeURIComponent(rest.join("="));
-  }
-  return null;
-}
-
-async function errorFrom(response: Response): Promise<ScopeMembersError> {
-  const body: unknown = await response.json().catch(() => null);
-  const code =
-    typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>).code
-      : undefined;
-  if (typeof code === "string" && KNOWN.has(code))
-    return new ScopeMembersError(code as ScopeErrorCode, response.status);
-  return new ScopeMembersError(
-    "unexpected",
-    response.status,
-    typeof code === "string" ? code : `HTTP ${response.status}`,
+export function scopeMembersApi(
+  options: ScopeMembersApiOptions,
+): ScopeMembersApi {
+  const { apiBase } = options;
+  const send = platformSend(
+    options,
+    KNOWN,
+    (code, status, raw) =>
+      new ScopeMembersError(code as ScopeClientCode, status, raw),
   );
-}
-
-export function scopeMembersApi({
-  apiBase,
-  fetch: fetchImpl = (url, init) => fetch(url, init),
-  csrf = cookieCsrf,
-}: ScopeMembersApiOptions): ScopeMembersApi {
   const scopePath = (scope: ScopeId, rest: string) =>
     `${apiBase}/v1/scopes/${encodeURIComponent(scope)}${rest}`;
   const memberPath = (scope: ScopeId, sub: string) =>
     scopePath(scope, `/members/${encodeURIComponent(sub)}`);
-
-  async function send<T>(method: string, url: string, body?: unknown) {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (method !== "GET") {
-      // A write without its CSRF value is refused here, never sent without it.
-      const token = csrf();
-      if (!token) throw new ScopeMembersError("csrf_missing");
-      headers["X-Ajna-CSRF"] = token;
-    }
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    let response: Response;
-    try {
-      response = await fetchImpl(url, {
-        method,
-        credentials: "same-origin",
-        redirect: "error",
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch {
-      throw new ScopeMembersError("network");
-    }
-    if (!response.ok) throw await errorFrom(response);
-    if (response.status === 204) return undefined as T;
-    return (await response.json()) as T;
-  }
 
   return {
     async scopes(org) {

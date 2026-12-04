@@ -9,8 +9,8 @@ const manifest = JSON.parse(
   readFileSync(new URL("./package.json", import.meta.url), "utf8"),
 );
 const packageRoot = fileURLToPath(new URL(".", import.meta.url));
-// The platform sign-in code (src/auth): separable, published as three subpaths only.
-const AUTH_ENTRIES = new Set(["signin", "session", "members"]);
+// The platform sign-in code (src/auth): separable, published as its own subpaths only.
+const AUTH_ENTRIES = new Set(["signin", "session", "members", "account"]);
 const entry = Object.fromEntries(
   Object.keys(manifest.exports)
     .filter(

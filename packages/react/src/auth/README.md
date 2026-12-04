@@ -11,6 +11,7 @@ The Ajna platform sign-in, the app session and the Members block. They ship insi
 | `@ajnacloud/ui/signin`  | the platform sign-in hosts only (the portal and the cockpit) | the sign-in screens, on the host's own steps routes (`POST /v1/auth/signin/*`); no identity-provider code                    |
 | `@ajnacloud/ui/session` | every app UI                                                 | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
 | `@ajnacloud/ui/members` | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
+| `@ajnacloud/ui/account` | the portal, the cockpit and the apps                         | `AccountScreen` and `accountApi()` for the person's own `/v1/me…` routes                                                     |
 
 **Optional peer:** `axios` (only the `./session` interceptor). The package has no identity-provider SDK: `./signin` talks only to the host's own backend.
 
@@ -102,6 +103,18 @@ const api = scopeMembersApi({ apiBase: "/api" });
 - `roles.define` (a step-up capability) shows the change actions. `members.read` alone shows the roles read-only.
 
 `MembersBlock` goes when its hosts move to the scope API.
+
+## `./account`
+
+`AccountScreen` is ONE My account screen for the signed-in person (design: `portal-org-settings-my-account.md` §1, routes: roles doc §14c). The host gives `accountApi({ apiBase })` and the `passwordPolicy` of `GET /v1/auth/config`:
+
+- the profile: the email (read-only) and the name;
+- the password: the current and the new password, under the platform rule;
+- the authenticator: add or replace it after step-up (the current password, and the current code when one exists); there is no removal;
+- the sessions: each recorded sign-in, with "this session"; end one, or sign out everywhere (each is confirmed);
+- the memberships: each org and app with its role, from the server; `onOpenMembership` lets the host open one.
+
+`parts` leaves parts out (for example, an app shows only the password and the authenticator). Every error code is its own sentence; a code outside the contract is shown by name.
 
 ## Tests
 
