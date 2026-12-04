@@ -17,7 +17,7 @@ import type {
   DataTableInstance,
 } from "./data-table-features";
 
-export interface DataTableProps<TData extends RowData> {
+interface DataTableBaseProps<TData extends RowData> {
   table: DataTableInstance<TData>;
   /** The table's accessible name. */
   "aria-label": string;
@@ -29,9 +29,26 @@ export interface DataTableProps<TData extends RowData> {
   emptyState?: ReactNode;
   isLoading?: boolean;
   loadingRowCount?: number;
-  onRowClick?: (row: Row<DataTableFeatures, TData>) => void;
   getRowClassName?: (row: Row<DataTableFeatures, TData>) => string | undefined;
 }
+
+/**
+ * A clickable row opens with a click, Enter or Space. It always has an accessible name:
+ * `getRowLabel` is required with `onRowClick` (e.g. `row => \`Open ${row.original.name}\``).
+ */
+export type DataTableRowClickProps<TData extends RowData> =
+  | { onRowClick?: undefined; getRowLabel?: undefined }
+  | {
+      onRowClick: (row: Row<DataTableFeatures, TData>) => void;
+      getRowLabel: (row: Row<DataTableFeatures, TData>) => string;
+    };
+
+export type DataTableProps<TData extends RowData> = DataTableBaseProps<TData> &
+  DataTableRowClickProps<TData>;
+
+/** The focus-visible ring of a clickable row (it is focusable). */
+const CLICKABLE_ROW =
+  "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ajna-ring";
 
 const alignClass = (meta: DataTableColumnMeta | undefined) =>
   cn(
@@ -111,12 +128,14 @@ function BodyRow<TData extends RowData>({
   row,
   selected,
   onRowClick,
+  getRowLabel,
   getRowClassName,
 }: {
   row: Row<DataTableFeatures, TData>;
   /** Passed in, not read here: a memoized row with a stable `row` must still update. */
   selected: boolean;
-  onRowClick?: DataTableProps<TData>["onRowClick"];
+  onRowClick?: (row: Row<DataTableFeatures, TData>) => void;
+  getRowLabel?: (row: Row<DataTableFeatures, TData>) => string;
   getRowClassName?: DataTableProps<TData>["getRowClassName"];
 }) {
   return (
@@ -124,7 +143,8 @@ function BodyRow<TData extends RowData>({
       variant={selected ? "selected" : "default"}
       data-state={selected ? "selected" : undefined}
       data-row-id={row.id}
-      className={cn(onRowClick && "cursor-pointer", getRowClassName?.(row))}
+      aria-label={onRowClick && getRowLabel ? getRowLabel(row) : undefined}
+      className={cn(onRowClick && CLICKABLE_ROW, getRowClassName?.(row))}
       tabIndex={onRowClick ? 0 : undefined}
       onClick={onRowClick ? () => onRowClick(row) : undefined}
       onKeyDown={
@@ -160,8 +180,14 @@ export function DataTable<TData extends RowData>({
   isLoading = false,
   loadingRowCount = 5,
   onRowClick,
+  getRowLabel,
   getRowClassName,
 }: DataTableProps<TData>) {
+  if (onRowClick && typeof getRowLabel !== "function") {
+    throw new TypeError(
+      "DataTable: getRowLabel must be a function when onRowClick is set (a clickable row needs an accessible name).",
+    );
+  }
   const columns = table.getVisibleLeafColumns();
   const rows = table.getRowModel().rows;
   return (
@@ -196,6 +222,7 @@ export function DataTable<TData extends RowData>({
               row={row}
               selected={row.getIsSelected()}
               onRowClick={onRowClick}
+              getRowLabel={getRowLabel}
               getRowClassName={getRowClassName}
             />
           ))

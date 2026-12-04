@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DataTable } from "./data-table";
+import { DataTable, type DataTableRowClickProps } from "./data-table";
 import {
   DataTableColumnToggle,
   DataTablePagination,
@@ -32,7 +32,7 @@ const PLANTS: Plant[] = [
 
 const helper = createDataTableColumnHelper<Plant>();
 const COLUMNS = helper.columns([
-  selectionColumn<Plant>((p) => p.name),
+  selectionColumn<Plant>((p) => p.name, { scope: "page" }),
   helper.accessor("name", { header: "Name", meta: { label: "Name" } }),
   helper.accessor("qty", {
     header: "Quantity",
@@ -49,6 +49,8 @@ interface HarnessProps {
   onTable?: (table: DataTableInstance<Plant>) => void;
   onSortingChange?: (sorting: SortingState) => void;
   onRowClick?: (id: string) => void;
+  hidePager?: boolean;
+  columns?: Parameters<typeof useDataTable<Plant>>[0]["columns"];
   isLoading?: boolean;
 }
 
@@ -59,6 +61,8 @@ function Harness({
   onTable,
   onSortingChange,
   onRowClick,
+  hidePager,
+  columns = COLUMNS,
   isLoading,
 }: HarnessProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -66,7 +70,7 @@ function Harness({
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize });
   const [globalFilter, setGlobalFilter] = useState("");
   const table = useDataTable({
-    columns: COLUMNS,
+    columns,
     data,
     getRowId,
     processing,
@@ -84,6 +88,12 @@ function Harness({
   useEffect(() => {
     onTable?.(table);
   }, [table, onTable]);
+  const rowClick: DataTableRowClickProps<Plant> = onRowClick
+    ? {
+        onRowClick: (row) => onRowClick(row.id),
+        getRowLabel: (row) => `Open ${row.original.name}`,
+      }
+    : {};
   return (
     <div>
       <input
@@ -92,18 +102,18 @@ function Harness({
         onChange={(e) => table.setGlobalFilter(e.target.value)}
       />
       <DataTableColumnToggle table={table} />
-      <DataTable
+      <DataTable<Plant>
         table={table}
         aria-label="Plants"
         stickyHeader
         isLoading={isLoading}
         emptyState="No plants."
-        onRowClick={onRowClick ? (row) => onRowClick(row.id) : undefined}
+        {...rowClick}
       />
       <output data-testid="selected">
         {Object.keys(rowSelection).sort().join(",")}
       </output>
-      <DataTablePagination table={table} />
+      <DataTablePagination table={table} hideWhenSinglePage={hidePager} />
     </div>
   );
 }
@@ -302,5 +312,78 @@ describe("useDataTable refuses what the types cannot stop (no fallbacks)", () =>
         />,
       ),
     ).not.toThrow();
+  });
+});
+
+describe("clickable rows, select-all scope and the single-page pager (ui#40)", () => {
+  it("a clickable row is named by getRowLabel and shows the focus ring", () => {
+    render(<Harness onRowClick={() => {}} />);
+    const row = screen.getByRole("row", { name: "Open Cactus" });
+    expect(row.getAttribute("tabindex")).toBe("0");
+    expect(row.className).toContain("focus-visible:ring-2");
+  });
+
+  it("onRowClick without getRowLabel is refused (a clickable row is never unnamed)", () => {
+    function Unnamed() {
+      const table = useDataTable({
+        columns: COLUMNS,
+        data: PLANTS,
+        getRowId,
+        processing: "client",
+        state: { pagination: { pageIndex: 0, pageSize: 10 } },
+        onPaginationChange: () => {},
+      });
+      const props = { table, "aria-label": "Plants", onRowClick: () => {} };
+      return (
+        <DataTable<Plant>
+          {...(props as unknown as Parameters<typeof DataTable<Plant>>[0])}
+        />
+      );
+    }
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => render(<Unnamed />)).toThrow(
+        /getRowLabel must be a function/,
+      );
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it('scope "all" selects every filtered row on every page (client mode)', async () => {
+    const all = helper.columns([
+      selectionColumn<Plant>((p) => p.name, { scope: "all" }),
+      helper.accessor("name", { header: "Name" }),
+    ]);
+    render(<Harness columns={all} pageSize={2} />);
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Select all rows" }),
+    );
+    expect(screen.getByTestId("selected").textContent).toBe("p1,p2,p3,p4,p5");
+  });
+
+  it('scope "all" on a server-mode table is refused (it holds one page only)', () => {
+    const all = helper.columns([
+      selectionColumn<Plant>((p) => p.name, { scope: "all" }),
+      helper.accessor("name", { header: "Name" }),
+    ]);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() =>
+        render(
+          <Harness columns={all} processing={{ server: { rowCount: 120 } }} />,
+        ),
+      ).toThrow(/scope "all" needs processing "client"/);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it("hideWhenSinglePage hides the pager only when one page holds every row", () => {
+    const { unmount } = render(<Harness hidePager pageSize={10} />);
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).toBeNull();
+    unmount();
+    render(<Harness hidePager pageSize={2} />);
+    expect(screen.getByRole("navigation", { name: "Pagination" })).toBeTruthy();
   });
 });
