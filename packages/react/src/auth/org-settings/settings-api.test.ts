@@ -46,16 +46,27 @@ function routes(answers: Record<string, [number, unknown]>) {
 }
 
 describe("orgSettingsApi", () => {
+  it("refuses to build without a known env, by name", () => {
+    expect(() =>
+      orgSettingsApi({ env: "qa" as unknown as "dev", apiBase: "" }),
+    ).toThrow(/needs env "dev" or "prod"/);
+  });
+
   it("saves only the changes with the expected version and a reason", async () => {
     const fetch = routes({
-      "/api/v1/scopes/org%3Aacme/settings": [200, SETTINGS],
+      "/api/v1/scopes/org%3Aacme/settings?env=dev": [200, SETTINGS],
     });
-    const api = orgSettingsApi({ apiBase: "/api", fetch, csrf: () => "c1" });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "/api",
+      fetch,
+      csrf: () => "c1",
+    });
     await api.save("org:acme", { display_name: "Acme Ltd" }, 4, "rename");
     const [url, init] = fetch.mock.calls[0] as Call;
     expect([init?.method, url, init?.body]).toEqual([
       "PUT",
-      "/api/v1/scopes/org%3Aacme/settings",
+      "/api/v1/scopes/org%3Aacme/settings?env=dev",
       JSON.stringify({
         changes: { display_name: "Acme Ltd" },
         expected_version: 4,
@@ -66,12 +77,17 @@ describe("orgSettingsApi", () => {
 
   it("sends the logo to the platform API as the body, with its type, and gets the saved logo", async () => {
     const fetch = routes({
-      "/v1/scopes/org%3Aacme/settings/logo": [
+      "/v1/scopes/org%3Aacme/settings/logo?env=dev": [
         200,
         { logo_url: "https://cdn.example.test/acme/logo.png", version: 5 },
       ],
     });
-    const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => "c1" });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => "c1",
+    });
     const file = new File(["png"], "logo.png", { type: "image/png" });
     expect(await api.uploadLogo("org:acme", file)).toEqual({
       logo_url: "https://cdn.example.test/acme/logo.png",
@@ -90,7 +106,12 @@ describe("orgSettingsApi", () => {
 
   it("refuses an SVG by name before asking for an upload address", async () => {
     const fetch = routes({});
-    const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => "c1" });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => "c1",
+    });
     const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
     await expect(api.uploadLogo("org:acme", svg)).rejects.toMatchObject({
       code: "logo_type_refused",
@@ -104,7 +125,12 @@ describe("orgSettingsApi", () => {
     ["a file over the size", "image/png", 262_145, "logo_too_large"],
   ])("refuses %s before sending anything", async (_name, type, size, code) => {
     const fetch = routes({});
-    const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => "c1" });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => "c1",
+    });
     const file = new File(["x".repeat(size)], "logo", { type });
     await expect(api.uploadLogo("org:acme", file)).rejects.toMatchObject({
       code,
@@ -117,9 +143,10 @@ describe("orgSettingsApi", () => {
 
   it("names the refused field of invalid_value, and a refused logo", async () => {
     const api = orgSettingsApi({
+      env: "dev",
       apiBase: "",
       fetch: routes({
-        "/v1/scopes/org%3Aacme/settings": [
+        "/v1/scopes/org%3Aacme/settings?env=dev": [
           422,
           { code: "invalid_value", field: "primary_color" },
         ],
@@ -141,7 +168,12 @@ describe("orgSettingsApi", () => {
 
   it("refuses a write with no CSRF value and sends nothing", async () => {
     const fetch = routes({});
-    const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => null });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => null,
+    });
     await expect(
       api.save("org:acme", { display_name: "x" }, 1),
     ).rejects.toMatchObject({ code: "csrf_missing" });

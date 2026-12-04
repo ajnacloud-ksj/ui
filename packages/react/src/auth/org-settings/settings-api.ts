@@ -2,7 +2,13 @@
  * The client for an org's settings (`/v1/scopes/{scope}/settings…`). Built on the shared
  * platform request: cookie session, CSRF on every write, server codes passed through by name.
  */
-import type { AuditPage, Me, ScopeId } from "../members/scoped/scope-contract";
+import { checkEnv, withEnv } from "../members/scoped/scope-api";
+import type {
+  AuditPage,
+  Me,
+  ScopeEnv,
+  ScopeId,
+} from "../members/scoped/scope-contract";
 import {
   type ClientCode,
   type PlatformClientOptions,
@@ -82,6 +88,9 @@ const MESSAGES: Record<
   last_owner: "This is the last owner. Make someone else an owner first.",
   invite_exists: "This person already has an open invitation.",
   not_member: "This person is not a member here.",
+  unknown_env:
+    "This page did not say which environment to use. Contact your platform team.",
+  env_mismatch: "You are signed in to another environment. Sign in again here.",
   base_role_read_only: "The base roles cannot be changed.",
   logo_rejected: "The platform did not accept this image. Use another one.",
   logo_type_refused: `Use a ${LOGO_TYPE_NAMES} image. An SVG image is never accepted.`,
@@ -118,11 +127,18 @@ export interface OrgSettingsApi {
   audit(scope: ScopeId): Promise<AuditPage>;
 }
 
-export type OrgSettingsApiOptions = PlatformClientOptions;
+export interface OrgSettingsApiOptions extends PlatformClientOptions {
+  /** The env every call acts on (`?env=`; settings are per env): required, no default. */
+  env: ScopeEnv;
+}
 
 export function orgSettingsApi(options: OrgSettingsApiOptions): OrgSettingsApi {
+  const env = checkEnv(options.env);
   const path = (scope: ScopeId, rest: string) =>
-    `${options.apiBase}/v1/scopes/${encodeURIComponent(scope)}${rest}`;
+    withEnv(
+      `${options.apiBase}/v1/scopes/${encodeURIComponent(scope)}${rest}`,
+      env,
+    );
   const send = platformSend(
     options,
     KNOWN,

@@ -123,7 +123,7 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
 
 ## `./org-settings`
 
-`OrgSettingsScreen` is ONE Org settings screen for an org admin (design: `portal-org-settings-my-account.md` §2, routes: roles doc §14c). The host passes the org's entry from `GET /v1/scopes` and `orgSettingsApi({ apiBase })`:
+`OrgSettingsScreen` is ONE Org settings screen for an org admin (design: `portal-org-settings-my-account.md` §2, routes: roles doc §14c). The host passes the org's entry from `GET /v1/scopes` and `orgSettingsApi({ apiBase, env })` (`env` required, no default: settings are per env, sent as `?env=`):
 
 - the org name, the primary colour and the logo, each with the source of its value (org value, onboarding value or default); "Use the default" clears the org value;
 - the org door, read-only, with a copy button;
