@@ -1,0 +1,214 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Me } from "../members/scoped/scope-contract";
+import { OrgSettingsScreen } from "./org-settings-screen";
+import { type OrgSettingsApi, OrgSettingsError } from "./settings-api";
+import type { OrgSettings } from "./settings-contract";
+
+const SCOPE = "org:acme";
+const NOW = 1_800_000_000;
+const SETTINGS: OrgSettings = {
+  version: 4,
+  values: {
+    display_name: "Acme",
+    primary_color: "#112233",
+    logo_url: null,
+    door_host: "acme.example.test",
+    require_authenticator: false,
+  },
+  source: {
+    display_name: "org",
+    primary_color: "onboarding",
+    logo_url: "default",
+    door_host: "onboarding",
+    require_authenticator: "default",
+  },
+};
+const ADMIN: Me = {
+  scope: SCOPE,
+  role_name: "admin",
+  capabilities: ["scope.read", "settings.write", "audit.read"],
+  step_up_until: NOW + 600,
+};
+
+function fakeApi(me: Me | Error = ADMIN, settings = SETTINGS): OrgSettingsApi {
+  return {
+    me: vi.fn(async () => {
+      if (me instanceof Error) throw me;
+      return me;
+    }),
+    settings: vi.fn(async () => settings),
+    save: vi.fn(async () => ({ ...settings, version: settings.version + 1 })),
+    uploadLogo: vi.fn(async () => "https://files.example.test/logo.png"),
+    audit: vi.fn(async () => ({
+      entries: [
+        {
+          at: "2026-12-04T01:00:00Z",
+          actor: "sub-a",
+          action: "settings.change",
+          scope: SCOPE,
+        },
+      ],
+    })),
+  };
+}
+
+async function show(api: OrgSettingsApi, scope = SCOPE) {
+  render(
+    <OrgSettingsScreen
+      api={api}
+      scope={scope}
+      label="Acme"
+      nowSeconds={() => NOW}
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("Loading the settings…")).toBeNull(),
+  );
+}
+const byId = (id: string) => screen.queryByTestId(id);
+const input = (id: string) => screen.getByTestId(id) as HTMLInputElement;
+async function confirm() {
+  await userEvent.click(await screen.findByTestId("scope-members-confirm-ok"));
+}
+
+describe("what is shown", () => {
+  it("shows each value with its source, the door read-only, and the audit trail", async () => {
+    await show(fakeApi());
+    expect(input("org-settings-name").value).toBe("Acme");
+    expect(byId("org-settings-source-display_name")?.textContent).toBe(
+      "Org value",
+    );
+    expect(byId("org-settings-source-primary_color")?.textContent).toBe(
+      "Onboarding value",
+    );
+    expect(byId("org-settings-door")?.textContent).toBe("acme.example.test");
+    expect(byId("org-settings-no-logo")).not.toBeNull();
+    expect(byId("org-settings-audit")?.textContent).toContain(
+      "settings.change",
+    );
+  });
+
+  it("shows the values read-only with scope.read alone", async () => {
+    await show(fakeApi({ ...ADMIN, capabilities: ["scope.read"] }));
+    expect(input("org-settings-name").readOnly).toBe(true);
+    expect(byId("org-settings-save")).toBeNull();
+    expect(byId("org-settings-logo-file")).toBeNull();
+    expect(byId("org-settings-clear-display_name")).toBeNull();
+  });
+
+  it("refuses a person who can neither read nor change", async () => {
+    await show(fakeApi({ ...ADMIN, capabilities: [] }));
+    expect(byId("org-settings-error")?.textContent).toContain("permission");
+  });
+
+  it("opens only for an org scope", async () => {
+    const api = fakeApi();
+    await show(api, "app:acme:pharma_qr");
+    expect(byId("org-settings-error")?.textContent).toContain(
+      "belong to an org",
+    );
+    expect(api.me).not.toHaveBeenCalled();
+  });
+
+  it("offers no change when a value's source is outside the contract", async () => {
+    await show(
+      fakeApi(ADMIN, {
+        ...SETTINGS,
+        source: { ...SETTINGS.source, logo_url: "guess" as never },
+      }),
+    );
+    expect(byId("org-settings-unknown-source")?.textContent).toContain(
+      "logo_url",
+    );
+    expect(byId("org-settings-save")).toBeNull();
+  });
+});
+
+describe("changes", () => {
+  it("saves only the changed values after a confirmation, with the current version", async () => {
+    const api = fakeApi();
+    await show(api);
+    await userEvent.clear(input("org-settings-name"));
+    await userEvent.type(input("org-settings-name"), "Acme Ltd");
+    await userEvent.click(
+      screen.getByTestId("org-settings-require-authenticator"),
+    );
+    await userEvent.click(screen.getByTestId("org-settings-save"));
+    expect(
+      (await screen.findByTestId("scope-members-confirm")).textContent,
+    ).toContain("every member must use an authenticator");
+    await confirm();
+    expect(api.save).toHaveBeenCalledWith(
+      SCOPE,
+      { display_name: "Acme Ltd", require_authenticator: true },
+      4,
+    );
+  });
+
+  it("names a bad value and blocks the save", async () => {
+    await show(fakeApi());
+    await userEvent.clear(input("org-settings-color"));
+    await userEvent.type(input("org-settings-color"), "red");
+    expect(screen.getByText(/six hexadecimal digits/)).toBeTruthy();
+    expect(
+      (screen.getByTestId("org-settings-save") as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("clears an org value back to the default after a confirmation", async () => {
+    const api = fakeApi();
+    await show(api);
+    await userEvent.click(
+      screen.getByTestId("org-settings-clear-display_name"),
+    );
+    await confirm();
+    expect(api.save).toHaveBeenCalledWith(SCOPE, { display_name: "" }, 4);
+  });
+
+  it("uploads a logo only after the confirmation, then saves its address", async () => {
+    const api = fakeApi();
+    await show(api);
+    await userEvent.upload(
+      screen.getByTestId("org-settings-logo-file"),
+      new File(["png"], "logo.png", { type: "image/png" }),
+    );
+    expect(api.uploadLogo).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.uploadLogo).toHaveBeenCalled();
+    expect(api.save).toHaveBeenCalledWith(
+      SCOPE,
+      { logo_url: "https://files.example.test/logo.png" },
+      4,
+    );
+  });
+
+  it("shows a version conflict as its own notice", async () => {
+    const api = fakeApi();
+    vi.mocked(api.save).mockRejectedValueOnce(
+      new OrgSettingsError("version_conflict", 409),
+    );
+    await show(api);
+    await userEvent.click(
+      screen.getByTestId("org-settings-clear-display_name"),
+    );
+    await confirm();
+    expect(
+      (await screen.findByTestId("org-settings-notice")).textContent,
+    ).toContain("Someone else changed");
+  });
+
+  it("offers no change once the step-up window is over", async () => {
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
+    expect(byId("org-settings-reauth")).not.toBeNull();
+    expect(input("org-settings-name").readOnly).toBe(true);
+    expect(byId("org-settings-save")).toBeNull();
+  });
+});
+
+it("never says the internal word on the screen", async () => {
+  await show(fakeApi());
+  expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
+});
