@@ -33,7 +33,8 @@ export interface RoleBuilderProps {
 }
 
 interface Loaded {
-  me: Me;
+  /** null: the person holds no record in the scope (an operator on an org): read-only. */
+  me: Me | null;
   roles: RoleDefinition[];
   menu: CapabilityMenu;
 }
@@ -55,8 +56,14 @@ function appNsOf(scope: ScopeId): { appNs: string } | { problem: string } {
 }
 
 async function loadRoles(api: ScopeMembersApi, scope: ScopeId, appNs: string) {
-  const me = await api.me(scope);
-  if (!can(me, "members.read") && !can(me, ROLE_DEFINE_CAPABILITY))
+  const me = await api.me(scope).catch((error: unknown) => {
+    // No record here (404 not_member): roles and the menu are still readable (an operator
+    // reads them, §14d.8); the server answers each read for itself.
+    if (error instanceof ScopeMembersError && error.code === "not_member")
+      return null;
+    throw error;
+  });
+  if (me && !can(me, "members.read") && !can(me, ROLE_DEFINE_CAPABILITY))
     throw new ScopeMembersError("forbidden", 403);
   const [roles, menu] = await Promise.all([
     api.roles(scope),
@@ -140,11 +147,11 @@ export function RoleBuilder({
     );
 
   const { me, roles, menu } = load.data;
-  const canDefine = can(me, ROLE_DEFINE_CAPABILITY);
-  const fresh = stepUpFresh(me, now);
-  const actorBase: BaseRole | undefined = roles.find(
-    (r) => r.name === me.role_name,
-  )?.base;
+  const canDefine = me !== null && can(me, ROLE_DEFINE_CAPABILITY);
+  const fresh = me !== null && stepUpFresh(me, now);
+  const actorBase: BaseRole | undefined = me
+    ? roles.find((r) => r.name === me.role_name)?.base
+    : undefined;
   const stale = roles
     .map((r) => ({ name: r.name, caps: unknownCapabilities(r, menu) }))
     .filter((r) => r.caps.length > 0);
@@ -188,7 +195,14 @@ export function RoleBuilder({
         <Banner
           variant="destructive"
           data-testid="role-builder-actor-role-unknown"
-          title={`Your own role (${me.role_name}) is not defined here: no change is offered.`}
+          title={`Your own role (${me?.role_name}) is not defined here: no change is offered.`}
+        />
+      )}
+      {me === null && (
+        <Banner
+          variant="neutral"
+          data-testid="role-builder-read-only"
+          title={`You are not a member of ${label}: the roles are shown read-only.`}
         />
       )}
       {canDefine && !fresh && (
@@ -282,7 +296,7 @@ export function RoleBuilder({
         </Table.Body>
       </Table>
       {history && <RoleVersions api={api} scope={scope} name={history} />}
-      {editing !== null && actorBase && (
+      {editing !== null && actorBase && me && (
         <RoleEditor
           menu={menu}
           me={me}

@@ -148,7 +148,12 @@ describe("scopeMembersApi", () => {
 
   it("saves a role with its expected version and reads its versions and the menu", async () => {
     const fetch = fakeFetch(200, { versions: [], capabilities: [] });
-    const api = scopeMembersApi({ apiBase: "/api", fetch, csrf: () => "c1" });
+    const api = scopeMembersApi({
+      env: "dev",
+      apiBase: "/api",
+      fetch,
+      csrf: () => "c1",
+    });
     await api.putRole("app:acme:pharma_qr", "packer", {
       base: "member",
       capabilities: ["app.picking.write"],
@@ -161,7 +166,7 @@ describe("scopeMembersApi", () => {
     ).toEqual([
       [
         "PUT",
-        "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer",
+        "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer?env=dev",
         JSON.stringify({
           base: "member",
           capabilities: ["app.picking.write"],
@@ -170,10 +175,10 @@ describe("scopeMembersApi", () => {
       ],
       [
         "GET",
-        "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer/versions",
+        "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer/versions?env=dev",
         undefined,
       ],
-      ["GET", "/api/v1/apps/pharma_qr/capability-menu", undefined],
+      ["GET", "/api/v1/apps/pharma_qr/capability-menu?env=dev", undefined],
     ]);
   });
 

@@ -127,6 +127,25 @@ describe("what is shown", () => {
     expect(byId("role-picker-edit")).toBeNull();
   });
 
+  it("shows the roles read-only to a person with no record here (an operator on an org)", async () => {
+    const api = fakeApi(new ScopeMembersError("not_member", 404));
+    await show(api);
+    expect(byId("role-builder-read-only")?.textContent).toContain(
+      "You are not a member of Pharma QR",
+    );
+    expect(byId("role-picker")).not.toBeNull();
+    expect(byId("role-builder-new")).toBeNull();
+    expect(byId("role-picker-edit")).toBeNull();
+    expect(byId("role-builder-error")).toBeNull();
+  });
+
+  it("shows any other refusal of the person's answer as an error", async () => {
+    await show(fakeApi(new ScopeMembersError("env_mismatch", 403)));
+    expect(byId("role-builder-error")?.textContent).toContain(
+      "another environment",
+    );
+  });
+
   it("shows a refusal when the person can neither read nor define", async () => {
     await show(fakeApi({ ...ADMIN, capabilities: [] }));
     expect(byId("role-builder-error")?.textContent).toContain(
