@@ -32,3 +32,55 @@ export type {
   RoleOption,
   WriteOptions,
 } from "./members-api";
+
+// The scope-based Members screen (roles and membership, §14/§14a): one screen for the platform,
+// an org or an app in an org. It replaces MembersBlock when its hosts move to the scope API.
+export { ScopedMembers } from "./scoped/scoped-members";
+export type { ScopedMembersProps } from "./scoped/scoped-members";
+export {
+  ScopeMembersScreen,
+  STEP_UP_TICK_MS,
+} from "./scoped/scope-members-screen";
+export type { ScopeMembersScreenProps } from "./scoped/scope-members-screen";
+export {
+  ScopeMembersError,
+  scopeMembersApi,
+  scopeMembersErrorMessage,
+} from "./scoped/scope-api";
+export type {
+  ScopeMembersApi,
+  ScopeMembersApiOptions,
+  ScopeMembersFetch,
+} from "./scoped/scope-api";
+export {
+  assignableRoles,
+  can,
+  checkScope,
+  leastRole,
+  pickScope,
+  ScopeContractError,
+  stepUpFresh,
+  validateMembers,
+} from "./scoped/scope-rules";
+export type { MemberProblem, ScopePlace } from "./scoped/scope-rules";
+export {
+  BASE_ROLES,
+  INVITE_DAYS,
+  MEMBER_STATUSES as SCOPE_MEMBER_STATUSES,
+  SCOPE_ERROR_CODES,
+} from "./scoped/scope-contract";
+export type {
+  AuditEntry,
+  AuditPage,
+  BaseRole,
+  Capability,
+  InviteInput,
+  Me as ScopeMe,
+  Membership,
+  MemberStatus as ScopeMemberStatus,
+  RoleDefinition,
+  ScopeEntry,
+  ScopeErrorCode,
+  ScopeId,
+  ScopeKind,
+} from "./scoped/scope-contract";

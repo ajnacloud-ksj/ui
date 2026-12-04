@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+
+import type { Me, Membership, RoleDefinition } from "./scope-contract";
+import {
+  assignableRoles,
+  can,
+  checkScope,
+  leastRole,
+  pickScope,
+  roleRank,
+  ScopeContractError,
+  stepUpFresh,
+  validateMembers,
+} from "./scope-rules";
+
+const role = (name: string, base: RoleDefinition["base"]): RoleDefinition => ({
+  scope: "org:acme",
+  name,
+  base,
+  capabilities: [],
+  version: 1,
+  updated_by: "sub-a",
+  updated_at: "2026-12-04T00:00:00Z",
+});
+const ROLES = [
+  role("owner", "owner"),
+  role("viewer", "viewer"),
+  role("admin", "admin"),
+  role("member", "member"),
+];
+const me = (capabilities: string[], step_up_until?: number): Me => ({
+  scope: "org:acme",
+  role_name: "admin",
+  capabilities,
+  step_up_until,
+});
+
+describe("checkScope: checks a received id, never builds one", () => {
+  it.each([
+    ["platform", "platform"],
+    ["org:acme", "org"],
+    ["app:acme:pharma_qr", "app"],
+  ])("accepts %s", (raw, kind) => {
+    expect(checkScope(raw)).toBe(kind);
+  });
+
+  it.each(["", "tenant:acme", "org:", "org:Acme", "app:acme", "org:a:b"])(
+    "refuses %j as unknown_scope",
+    (raw) => {
+      expect(() => checkScope(raw)).toThrow(ScopeContractError);
+    },
+  );
+});
+
+describe("pickScope", () => {
+  const scopes = [
+    { scope: "org:acme", kind: "org" as const, label: "Acme" },
+    {
+      scope: "app:acme:pharma_qr",
+      kind: "app" as const,
+      label: "Pharma QR",
+      app_name: "pharma-qr",
+    },
+  ];
+
+  it("finds an app by its NAME and returns the backend's id", () => {
+    expect(
+      pickScope(scopes, { kind: "app", org: "acme", app: "pharma-qr" })?.scope,
+    ).toBe("app:acme:pharma_qr");
+  });
+
+  it("finds nothing for an unlisted place (no guess)", () => {
+    expect(pickScope(scopes, { kind: "platform" })).toBeUndefined();
+    expect(
+      pickScope(scopes, { kind: "app", org: "acme", app: "pharma_qr" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("roles", () => {
+  it("ranks the base roles least first and refuses an unknown base", () => {
+    expect(
+      (["viewer", "member", "admin", "owner"] as const).map(roleRank),
+    ).toEqual([0, 1, 2, 3]);
+    expect(() => roleRank("root" as never)).toThrow(ScopeContractError);
+  });
+
+  it("offers nothing above the actor's own base role", () => {
+    expect(
+      assignableRoles("admin", ROLES)
+        .map((r) => r.name)
+        .sort(),
+    ).toEqual(["admin", "member", "viewer"]);
+    expect(assignableRoles("viewer", ROLES).map((r) => r.name)).toEqual([
+      "viewer",
+    ]);
+  });
+
+  it("preselects the least role", () => {
+    expect(leastRole(ROLES)?.name).toBe("viewer");
+    expect(leastRole([])).toBeUndefined();
+  });
+});
+
+describe("can(): a capability test, never a role name", () => {
+  it("is true only for a listed capability", () => {
+    expect(can(me(["members.read"]), "members.read")).toBe(true);
+    expect(can(me(["members.read"]), "members.invite")).toBe(false);
+    expect(can(null, "members.read")).toBe(false);
+  });
+});
+
+describe("validateMembers", () => {
+  const member = (sub: string, role_name: string, status = "active") =>
+    ({
+      scope: "org:acme",
+      sub,
+      email: `${sub}@example.test`,
+      role_name,
+      status,
+      granted_by: "sub-a",
+      granted_at: "2026-12-04T00:00:00Z",
+    }) as Membership;
+
+  it("names each unknown role and status; known members pass", () => {
+    expect(
+      validateMembers(
+        [
+          member("ana", "member"),
+          member("zed", "super_admin"),
+          member("bo", "viewer", "locked"),
+        ],
+        ROLES,
+      ),
+    ).toEqual([
+      { sub: "zed", problem: "unknown_role", value: "super_admin" },
+      { sub: "bo", problem: "unknown_status", value: "locked" },
+    ]);
+  });
+});
+
+describe("stepUpFresh", () => {
+  it("is true only before the window ends, and false without one", () => {
+    expect(stepUpFresh(me([], 100), 99)).toBe(true);
+    expect(stepUpFresh(me([], 100), 100)).toBe(false);
+    expect(stepUpFresh(me([]), 1)).toBe(false);
+  });
+});

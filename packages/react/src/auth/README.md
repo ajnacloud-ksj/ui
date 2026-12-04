@@ -64,6 +64,30 @@ The session throws if it is used before this call (a wiring fault, never a silen
 
 Disable and enable follow `member_actions` from `GET /v1/users/me/capabilities` (SDK 4.10.0): `"h3"` uses suspend/restore, `"legacy"` uses lock/unlock. `setMemberAccess()` is the one place that chooses the verb. A missing or unknown value disables both actions with a message; it is never guessed. The legacy branch goes when every stack runs the cockpit membership adapter (`LEGACY_REMOVAL_CONDITION`).
 
+### The scope screen: `ScopedMembers`
+
+`ScopedMembers` is ONE Members screen for any scope: the platform, an org, or one app in an org (contract §14 and §14a). The cockpit, the portal and the apps only place it:
+
+```tsx
+import { ScopedMembers, scopeMembersApi } from "@ajnacloud/ui/members";
+
+const api = scopeMembersApi({ apiBase: "/api" });
+
+<ScopedMembers
+  api={api}
+  place={{ kind: "app", org: "acme", app: "pharma-qr" }}
+/>;
+```
+
+- The host never builds a scope id. The screen reads `GET /v1/scopes?org=<org>`, picks the entry for the place (an app by its name), and passes its `scope` through unchanged. A place the list does not have is an explicit error.
+- `can()` reads only the capability list of `GET /v1/scopes/{scope}/me`. It never tests a role name.
+- An invite offers only roles up to the actor's own, preselects the least one, and needs an expiry of 1 to 14 days (no default).
+- Every change is confirmed first. The confirmation says the change is recorded in the audit trail.
+- Admin changes need a fresh sign-in (`step_up_until`). The screen checks it every `STEP_UP_TICK_MS` and on window focus.
+- An unknown role or status, and every error code, is its own visible state. A code outside the contract is shown by name.
+
+`MembersBlock` goes when its hosts move to the scope API.
+
 ## Tests
 
 - `pnpm --filter @ajnacloud/ui test` runs these with the design components' tests.

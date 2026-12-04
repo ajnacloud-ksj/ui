@@ -1,0 +1,97 @@
+/**
+ * The scope membership API's shapes (roles and membership, contract §14 and §14a). One screen
+ * serves every scope: the platform, an org, or one app in an org. The backend builds every
+ * scope id; a host reads them from `GET /v1/scopes` and passes them through unchanged.
+ */
+
+/** `platform`, `org:<org>` or `app:<org>:<app>`, exactly as `GET /v1/scopes` gave it. */
+export type ScopeId = string;
+
+export type ScopeKind = "platform" | "org" | "app";
+
+/** One entry of `GET /v1/scopes?org=<org>`. The platform is listed only for an operator. */
+export interface ScopeEntry {
+  scope: ScopeId;
+  kind: ScopeKind;
+  label: string;
+  /** For an app: the app's name, which can differ from the id's last part. */
+  app_name?: string;
+}
+
+/** The four base roles, least first. Each holds every capability of the roles before it. */
+export const BASE_ROLES = ["viewer", "member", "admin", "owner"] as const;
+export type BaseRole = (typeof BASE_ROLES)[number];
+
+/** A capability name, for example `members.invite` or `app.orders.write`. */
+export type Capability = string;
+
+export interface RoleDefinition {
+  scope: ScopeId;
+  name: string;
+  base: BaseRole;
+  capabilities: Capability[];
+  version: number;
+  updated_by: string;
+  updated_at: string;
+}
+
+export const MEMBER_STATUSES = ["invited", "active", "suspended"] as const;
+export type MemberStatus = (typeof MEMBER_STATUSES)[number];
+
+export interface Membership {
+  scope: ScopeId;
+  sub: string;
+  email: string;
+  role_name: string;
+  status: MemberStatus;
+  granted_by: string;
+  granted_at: string;
+  invite_expires_at?: string;
+}
+
+/** `GET /v1/scopes/{scope}/me`: what the signed-in person can do here. */
+export interface Me {
+  scope: ScopeId;
+  role_name: string;
+  capabilities: Capability[];
+  /** Epoch seconds. Admin changes need a sign-in newer than this window. */
+  step_up_until?: number;
+}
+
+export interface AuditEntry {
+  at: string;
+  actor: string;
+  action: string;
+  scope: ScopeId;
+  target?: string;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  next?: string;
+}
+
+export interface InviteInput {
+  email: string;
+  role_name: string;
+  expires_in_days: number;
+}
+
+/** The invite expiry, in days. The API has no default, so the person must choose. */
+export const INVITE_DAYS = { min: 1, max: 14 } as const;
+
+/** Every error code the scope API answers. */
+export const SCOPE_ERROR_CODES = [
+  "reauth",
+  "forbidden",
+  "version_conflict",
+  "unknown_role",
+  "unknown_capability",
+  "unknown_scope",
+  "above_own_role",
+  "last_owner",
+  "invite_exists",
+  "not_member",
+  "base_role_read_only",
+] as const;
+export type ScopeErrorCode = (typeof SCOPE_ERROR_CODES)[number];
