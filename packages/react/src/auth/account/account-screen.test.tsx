@@ -192,15 +192,17 @@ describe("password", () => {
 });
 
 describe("authenticator (step-up = a sign-in within the hour)", () => {
-  it("adds one with no proof in the request, then verifies the code", async () => {
+  it("adds one after the password re-proof (no current code), then verifies the code", async () => {
     const api = fakeApi({ ...PROFILE, has_authenticator: false });
-    const code = fakeOneTimeCode();
+    const [password, code] = [fakePassword(), fakeOneTimeCode()];
     await show(api);
     expect(byId("account-authenticator-begin")?.textContent).toBe(
       "Add an authenticator",
     );
+    expect(byId("account-authenticator-current-code")).toBeNull();
+    await userEvent.type(field("account-authenticator-password"), password);
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
-    expect(api.beginAuthenticator).toHaveBeenCalledWith();
+    expect(api.beginAuthenticator).toHaveBeenCalledWith({ password });
     expect(await screen.findByTestId("account-authenticator-qr")).toBeTruthy();
     await typeCode("account-authenticator-code", code);
     await userEvent.click(screen.getByTestId("account-authenticator-verify"));
@@ -210,13 +212,16 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
     ).toContain("email");
   });
 
-  it("confirms a replace before it starts, and offers no removal", async () => {
+  it("replaces with the password AND the current code, after a confirmation, and offers no removal", async () => {
     const api = fakeApi();
+    const [password, code] = [fakePassword(), fakeOneTimeCode()];
     await show(api);
+    await userEvent.type(field("account-authenticator-password"), password);
+    await typeCode("account-authenticator-current-code", code);
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
     expect(api.beginAuthenticator).not.toHaveBeenCalled();
     await confirm();
-    expect(api.beginAuthenticator).toHaveBeenCalled();
+    expect(api.beginAuthenticator).toHaveBeenCalledWith({ password, code });
     expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
   });
 
@@ -226,14 +231,39 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
       new AccountError("reauth", 403),
     );
     await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
     expect(
       (await screen.findByTestId("account-authenticator-error")).textContent,
     ).toContain("Sign in again");
   });
 
+  it("shows a wrong password as its own sentence and clears the typed password", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
+      new AccountError("wrong_password", 400),
+    );
+    await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("current password is not correct");
+    expect(field("account-authenticator-password").value).toBe("");
+  });
+
   async function reachSetup(api: AccountApi) {
     await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
     await screen.findByTestId("account-authenticator-qr");
   }

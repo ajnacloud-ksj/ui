@@ -15,9 +15,15 @@ export interface Profile {
 /** The longest name `PUT /v1/me` accepts. */
 export const NAME_MAX = 256;
 
+/** The re-proof of `POST /v1/me/authenticator/begin`: `code` only when an authenticator exists. */
+export interface AuthenticatorProof {
+  password: string;
+  code?: string;
+}
+
 /**
- * `POST /v1/me/authenticator/begin`: what the authenticator app scans. Its step-up is the §14
- * one, a sign-in within the last hour (else 403 `reauth`); the request carries no proof.
+ * `POST /v1/me/authenticator/begin`'s answer: what the authenticator app scans. The step-up is a
+ * sign-in within the last hour (else 403 `reauth`), plus the re-proof above.
  */
 export interface AuthenticatorSetup {
   otpauth_uri: string;

@@ -2,6 +2,8 @@ import { type FormEvent, useId, useState } from "react";
 
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
+import { Field, FieldLabel } from "@/components/field";
+import { PasswordInput } from "@/components/password-input";
 
 import {
   ConfirmDialog,
@@ -13,7 +15,11 @@ import {
   AccountError,
   accountErrorMessage,
 } from "./account-api";
-import type { AuthenticatorSetup, Profile } from "./account-contract";
+import type {
+  AuthenticatorProof,
+  AuthenticatorSetup,
+  Profile,
+} from "./account-contract";
 
 interface AuthenticatorSectionProps {
   api: AccountApi;
@@ -23,7 +29,8 @@ interface AuthenticatorSectionProps {
 
 /**
  * Add or replace the authenticator. The step-up is a sign-in within the last hour (the server
- * answers `reauth` otherwise). A replace is confirmed first. There is no "remove".
+ * answers `reauth` otherwise) and a re-proof: the current password, plus the current code when
+ * one exists. A replace is confirmed first. There is no "remove".
  */
 export function AuthenticatorSection({
   api,
@@ -36,24 +43,36 @@ export function AuthenticatorSection({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  async function begin() {
+  async function begin(proof: AuthenticatorProof) {
     try {
-      setSetup(await api.beginAuthenticator());
+      setSetup(await api.beginAuthenticator(proof));
       setError(null);
       setDone(null);
     } catch (failure) {
       setError(accountErrorMessage(failure));
     }
   }
-  function start() {
-    if (!profile.has_authenticator) return void begin();
+  /** The re-proof: the current password, plus the current code when one exists. */
+  function start(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const proof: AuthenticatorProof = {
+      password: String(data.get("password") ?? ""),
+      ...(profile.has_authenticator
+        ? { code: String(data.get("current_code") ?? "") }
+        : {}),
+    };
+    // The typed password and code never stay on the page after an attempt.
+    form.reset();
+    if (!profile.has_authenticator) return void begin(proof);
     setConfirming({
       title: "Replace the authenticator",
       description:
         "Your current authenticator app stops working when the new one is on.",
       confirmText: "Replace",
       destructive: true,
-      run: begin,
+      run: () => begin(proof),
     });
   }
   /** The set-up and its secret leave the page. */
@@ -89,11 +108,30 @@ export function AuthenticatorSection({
           : "Your account has no authenticator app."}
       </p>
       {setup === null ? (
-        <Button onClick={start} data-testid="account-authenticator-begin">
-          {profile.has_authenticator
-            ? "Replace the authenticator"
-            : "Add an authenticator"}
-        </Button>
+        <form className="space-y-3" onSubmit={start}>
+          <Field>
+            <FieldLabel htmlFor={`${id}-password`}>Current password</FieldLabel>
+            <PasswordInput
+              id={`${id}-password`}
+              name="password"
+              autoComplete="current-password"
+              data-testid="account-authenticator-password"
+            />
+          </Field>
+          {profile.has_authenticator && (
+            <CodeField
+              id={`${id}-current-code`}
+              name="current_code"
+              label="The code from your current authenticator app"
+              data-testid="account-authenticator-current-code"
+            />
+          )}
+          <Button type="submit" data-testid="account-authenticator-begin">
+            {profile.has_authenticator
+              ? "Replace the authenticator"
+              : "Add an authenticator"}
+          </Button>
+        </form>
       ) : (
         <form className="space-y-3" onSubmit={(e) => void verify(e)}>
           <AuthenticatorQr

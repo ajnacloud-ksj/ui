@@ -9,6 +9,7 @@ export type {
   AccountErrorCode,
   AccountMembership,
   AccountSession,
+  AuthenticatorProof,
   AuthenticatorSetup,
   MembershipRecord,
   Profile,

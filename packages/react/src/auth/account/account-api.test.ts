@@ -23,10 +23,10 @@ describe("accountApi", () => {
     const api = accountApi({ apiBase: "/api", fetch, csrf: () => "c1" });
     // (memberships: an empty list asks the cockpit for no names)
     const [current, proposed] = [fakePassword(), fakePassword()];
-    const newCode = fakeOneTimeCode();
+    const [oldCode, newCode] = [fakeOneTimeCode(), fakeOneTimeCode()];
     await api.updateName("Ana");
     await api.changePassword(current, proposed);
-    await api.beginAuthenticator();
+    await api.beginAuthenticator({ password: current, code: oldCode });
     await api.verifyAuthenticator(newCode);
     await api.sessions();
     await api.endSession("s/1");
@@ -41,7 +41,11 @@ describe("accountApi", () => {
         "/api/v1/me/change-password",
         JSON.stringify({ current, proposed }),
       ],
-      ["POST", "/api/v1/me/authenticator/begin", undefined],
+      [
+        "POST",
+        "/api/v1/me/authenticator/begin",
+        JSON.stringify({ password: current, code: oldCode }),
+      ],
       [
         "POST",
         "/api/v1/me/authenticator/verify",
