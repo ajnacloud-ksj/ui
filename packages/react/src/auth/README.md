@@ -138,3 +138,26 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
   - The state machine runs against a scripted fake of the steps routes (`machine.test.ts`); the HTTP client and the config parser are tested against the SDK's answer shapes (`http.test.ts`).
   - `auth-boundary.test.ts` keeps the folder separable.
 - `pnpm test:package` packs `@ajnacloud/ui` and fails if a test file or the session test helper would ship, if any identity-provider SDK is a dependency, or if the root entry reaches this folder.
+
+## `./people`
+
+`PersonPicker` is ONE person picker for every app (roles contracts 7 and 8, design doc §14i). It lists the app's members from the app's own `GET /v1/people` (no roles), shows each person's name, and gives back only the `sub`. The host stores the `sub`, never the name: a name can change, the sub does not.
+
+```tsx
+import { PersonPicker, peopleApi } from "@ajnacloud/ui/people";
+
+const api = peopleApi({ apiBase: "/api", tenant: "acme" });
+
+<PersonPicker
+  api={api}
+  value={assignee}
+  onChange={setAssignee}
+  label="Assigned to"
+  noneLabel="Unassigned"
+/>;
+```
+
+- `tenant` is required (no default): every call sends it as `X-Tenant-ID`, so the list is the app's own scope.
+- The email shows only when the server gives it (a `members.read` holder). An invitee who has not signed in yet (`pending: true`) has the email's local part as the name and the label "invited". The picker shows each row as given and hides none.
+- `noneLabel` adds the "no person" choice (for example "Anyone" for a filter); `onChange` then gives `null`. Without it, a person must be chosen.
+- The loading list, a 503 `people_unavailable` (with Try again), any other refusal, an empty list, and a chosen `sub` that is no longer listed are each their own visible state.
