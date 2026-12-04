@@ -123,7 +123,7 @@ SortHead is controlled and does not reorder rows. Update the sort state and prov
 
 #### Adapting an existing table engine
 
-No TanStack dependency is installed or exposed by Ajna. In an application that already uses a table engine, pass plain state and callbacks across that boundary:
+For sorting, filtering, selection, resizing, and paging driven by a table engine, use [Data Table](/docs/components/data-table), which renders with Table. To keep a table engine of your own, pass plain state and callbacks across that boundary:
 
 ```tsx
 import { Table, type TableSortDirection } from "@ajnacloud/ui/table";
@@ -235,7 +235,7 @@ A row does not become clickable when it contains an action. Avoid making the ent
 
 ### Pagination
 
-Use [Pagination](/docs/components/pagination) below a table or in your application footer. It accepts plain controlled page/size state and known or unknown totals, with no table-engine dependency. Update both values through its single callback, pass your filtered row count, and reset the page when filters change. The guide includes complete local-data examples and the mapping for an existing TanStack table.
+Use [Pagination](/docs/components/pagination) below a table or in your application footer. It accepts plain controlled page/size state and known or unknown totals, with no table-engine dependency. Update both values through its single callback, pass your filtered row count, and reset the page when filters change. The guide includes complete local-data examples. [Data Table](/docs/components/data-table) binds it to a table as `DataTablePagination`.
 
 ## Accessibility
 

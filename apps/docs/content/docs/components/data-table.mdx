@@ -1,0 +1,80 @@
+---
+title: Data Table
+description: Sort, filter, select, resize, and page rows with TanStack Table v9, rendered by Table.
+---
+
+import { DataTableExample } from "@/examples/data-table/data-table-example";
+import { DataTableServerExample } from "@/examples/data-table/data-table-server-example";
+
+<ComponentPreview>
+  <DataTableExample />
+</ComponentPreview>
+
+<include>../../../examples/data-table/data-table-example.tsx</include>
+
+## Usage
+
+Complete [Installation](/docs/installation) once. Data Table brings its own TanStack Table v9 dependency. Do not install TanStack Table in the application or import it directly.
+
+### Barrel
+
+```tsx
+import { DataTable, useDataTable } from "@ajnacloud/ui";
+```
+
+### Granular
+
+```tsx
+import { DataTable, useDataTable } from "@ajnacloud/ui/data-table";
+```
+
+### Parts
+
+- `useDataTable(options)` builds the table. It takes `columns`, `data`, `getRowId`, `processing`, and the TanStack Table state options you control (`state`, `onSortingChange`, `onPaginationChange`, `onRowSelectionChange`, `onGlobalFilterChange`, `onColumnVisibilityChange`, `enableColumnResizing`).
+- `DataTable` renders that table with [Table](/docs/components/table): sortable and resizable headers, sticky header and columns, selected rows, and loading and empty rows. `aria-label` is required.
+- `DataTablePagination` is [Pagination](/docs/components/pagination) bound to the table's page and row count.
+- `DataTableColumnToggle` is a menu that shows or hides each column that can be hidden.
+- `selectionColumn(rowLabel)` adds a checkbox column. `rowLabel` names each row for screen readers.
+- `createDataTableColumnHelper<Row>()` gives typed `accessor` and `display` columns, and `DataTableColumnDef` types a column you write by hand.
+
+### Required inputs
+
+- `getRowId` gives each row a stable id. Selection is kept by id, so it survives sorting and paging.
+- `processing` says who sorts, filters, and pages the rows:
+  - `"client"`: the table processes the full `data`.
+  - `{ server: { rowCount } }`: `data` is the page your API returned, already sorted and filtered, and `rowCount` is its total. The table then only reports the next sorting and page through your callbacks.
+
+Keep `columns`, `getRowId`, and any empty-data value at module scope or in state. A new array on every render makes the table recompute its rows each time.
+
+### Column options
+
+Set `meta` on a column:
+
+- `label`: the column's name in the column menu and the resize handle's accessible name. Defaults to a string `header`, then the column id.
+- `align`: `"left"`, `"center"`, or `"right"` for the header and cells.
+- `sticky`: keeps the column at the left or right edge while the table scrolls.
+- `headerClassName` and `cellClassName`: extra classes for the header and body cells.
+
+`enableSorting: false`, `enableHiding: false`, and `enableResizing: false` turn a column's controls off.
+
+## Examples
+
+### Server-side sorting and paging
+
+<ComponentPreview>
+  <DataTableServerExample />
+</ComponentPreview>
+
+<include>../../../examples/data-table/data-table-server-example.tsx</include>
+
+Pass the server's page as `data` and its total as `rowCount`. When sorting or the page changes, fetch again with the new state. `isLoading` shows skeleton rows until the first page arrives.
+
+### Rows
+
+`onRowClick(row)` makes each row focusable and opens it with a click, Enter, or Space. `getRowClassName(row)` adds classes per row. `emptyState` replaces "No results." when there are no rows.
+
+## Accessibility
+
+- Give every table a name with `aria-label`.
+- Sortable headers set `aria-sort`, and each resize handle is named after its column.
+- `selectionColumn` labels each checkbox with `rowLabel(row)`, and the header checkbox selects the current page.
