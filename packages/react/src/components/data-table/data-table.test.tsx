@@ -228,3 +228,79 @@ describe("DataTable", () => {
     expect(onRowClick.mock.calls).toEqual([["p3"], ["p3"]]);
   });
 });
+
+describe("useDataTable refuses what the types cannot stop (no fallbacks)", () => {
+  const PAGE = { pageIndex: 0, pageSize: 10 };
+  const base = {
+    columns: COLUMNS,
+    data: PLANTS,
+    getRowId,
+    processing: "client" as DataTableProcessing,
+    state: { pagination: PAGE },
+    onPaginationChange: () => {},
+  };
+
+  function Probe({ options }: { options: Record<string, unknown> }) {
+    useDataTable(
+      options as unknown as Parameters<typeof useDataTable<Plant>>[0],
+    );
+    return null;
+  }
+
+  function refused(options: Record<string, unknown>, message: RegExp) {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => render(<Probe options={options} />)).toThrow(message);
+    } finally {
+      quiet.mockRestore();
+    }
+  }
+
+  it("a getRowId that is not a function", () => {
+    refused({ ...base, getRowId: undefined }, /getRowId must be a function/);
+  });
+
+  it.each([
+    [{ server: {} }],
+    [{ server: { rowCount: -1 } }],
+    [{ server: { rowCount: Number.NaN } }],
+    [{ server: { rowCount: 2.5 } }],
+    [{ server: { rowCount: "120" } }],
+    ["server"],
+  ])("processing %j", (processing) => {
+    refused({ ...base, processing }, /processing must be "client" or/);
+  });
+
+  it.each([
+    [undefined],
+    [{ pageIndex: 0 }],
+    [{ pageIndex: 0, pageSize: 0 }],
+    [{ pageIndex: -1, pageSize: 10 }],
+  ])("state.pagination %j (never a default page size)", (pagination) => {
+    refused(
+      { ...base, state: pagination === undefined ? {} : { pagination } },
+      /state\.pagination must give pageIndex/,
+    );
+  });
+
+  it("an onPaginationChange that is not a function", () => {
+    refused(
+      { ...base, onPaginationChange: undefined },
+      /onPaginationChange must be a function/,
+    );
+  });
+
+  it("accepts a server rowCount of 0 (an empty result)", () => {
+    expect(() =>
+      render(
+        <Probe
+          options={{
+            ...base,
+            data: [],
+            processing: { server: { rowCount: 0 } },
+          }}
+        />,
+      ),
+    ).not.toThrow();
+  });
+});
