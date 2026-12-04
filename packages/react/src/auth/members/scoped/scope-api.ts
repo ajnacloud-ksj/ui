@@ -9,8 +9,10 @@ import {
   type Me,
   type Membership,
   type RoleDefinition,
+  SCOPE_ENVS,
   SCOPE_ERROR_CODES,
   type ScopeEntry,
+  type ScopeEnv,
   type ScopeErrorCode,
   type ScopeId,
 } from "./scope-contract";
@@ -54,6 +56,9 @@ const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
   last_owner: "This is the last owner. Make someone else an owner first.",
   invite_exists: "This person already has an open invitation.",
   not_member: "This person is not a member here.",
+  unknown_env:
+    "This page did not say which environment to use. Contact your platform team.",
+  env_mismatch: "You are signed in to another environment. Sign in again here.",
   base_role_read_only: "The base roles cannot be changed.",
   network: "The platform did not answer. Try again in a few minutes.",
   csrf_missing:
@@ -99,6 +104,8 @@ export type ScopeMembersFetch = (
 export interface ScopeMembersApiOptions {
   /** The host's API base, for example "/api" (no trailing slash). */
   apiBase: string;
+  /** The env every call acts on (`?env=`): the host's own, required, no default. */
+  env: ScopeEnv;
   fetch?: ScopeMembersFetch;
   /** Reads the CSRF double-submit value; default: the `__Host-ajna_csrf` cookie. */
   csrf?: () => string | null;
@@ -130,11 +137,58 @@ async function errorFrom(response: Response): Promise<ScopeMembersError> {
   );
 }
 
+/** The URL with the required `env` query added (after any query the call has). */
+export function withEnv(url: string, env: ScopeEnv): string {
+  return `${url}${url.includes("?") ? "&" : "?"}${new URLSearchParams({ env }).toString()}`;
+}
+
+/** A missing or unknown env stops here, by name: a call without it would be refused anyway. */
+export function checkEnv(env: unknown): ScopeEnv {
+  if (!(SCOPE_ENVS as readonly unknown[]).includes(env))
+    throw new Error(
+      `The scope client needs env "dev" or "prod" (got ${JSON.stringify(env)}).`,
+    );
+  return env as ScopeEnv;
+}
+
+/**
+ * The host's env, read ONCE from its own public `GET /v1/auth/config` (`env`: the backend's
+ * deploy env), for a host that has no other source (an app or the portal; the cockpit has its
+ * DEV/PROD switch). A 503 `unknown_env` passes through by name; any other value is refused.
+ */
+export async function loadScopeEnv({
+  apiBase,
+  fetch: fetchImpl = (url, init) => fetch(url, init),
+}: Pick<ScopeMembersApiOptions, "apiBase" | "fetch">): Promise<ScopeEnv> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${apiBase}/v1/auth/config`, {
+      method: "GET",
+      credentials: "same-origin",
+      redirect: "error",
+      headers: { Accept: "application/json" },
+    });
+  } catch {
+    throw new ScopeMembersError("network");
+  }
+  if (!response.ok) throw await errorFrom(response);
+  const body: unknown = await response.json().catch(() => null);
+  const env =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>).env
+      : undefined;
+  if (!(SCOPE_ENVS as readonly unknown[]).includes(env))
+    throw new ScopeMembersError("unexpected", response.status, "no env");
+  return env as ScopeEnv;
+}
+
 export function scopeMembersApi({
   apiBase,
+  env: rawEnv,
   fetch: fetchImpl = (url, init) => fetch(url, init),
   csrf = cookieCsrf,
 }: ScopeMembersApiOptions): ScopeMembersApi {
+  const env = checkEnv(rawEnv);
   const scopePath = (scope: ScopeId, rest: string) =>
     `${apiBase}/v1/scopes/${encodeURIComponent(scope)}${rest}`;
   const memberPath = (scope: ScopeId, sub: string) =>
@@ -151,7 +205,7 @@ export function scopeMembersApi({
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let response: Response;
     try {
-      response = await fetchImpl(url, {
+      response = await fetchImpl(withEnv(url, env), {
         method,
         credentials: "same-origin",
         redirect: "error",

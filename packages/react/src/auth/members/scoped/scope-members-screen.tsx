@@ -140,6 +140,19 @@ export function ScopeMembersScreen({
       />
     );
   if (!load || load.scope !== scope) return <p>Loading members…</p>;
+  if (
+    load.state === "failed" &&
+    load.error instanceof ScopeMembersError &&
+    load.error.code === "not_member"
+  )
+    return (
+      <Banner
+        variant="neutral"
+        data-testid="scope-members-not-member"
+        title={title}
+        description={`You are not a member of ${label}.`}
+      />
+    );
   if (load.state === "failed")
     return (
       <Banner

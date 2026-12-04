@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  loadScopeEnv,
   scopeMembersApi,
   ScopeMembersError,
   scopeMembersErrorMessage,
@@ -17,26 +18,57 @@ function fakeFetch(status: number, body: unknown) {
 }
 
 describe("scopeMembersApi", () => {
+  it("sends the host's env on every call, after any query of its own", async () => {
+    const fetch = fakeFetch(200, { entries: [] });
+    const api = scopeMembersApi({ env: "prod", apiBase: "", fetch });
+    await api.audit("org:acme", "c2");
+    await api.me("org:acme");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/scopes/org%3Aacme/audit?cursor=c2&env=prod",
+      "/v1/scopes/org%3Aacme/me?env=prod",
+    ]);
+  });
+
+  it.each([undefined, "", "staging"])(
+    "refuses to build without a known env (%s), by name",
+    (env) => {
+      expect(() =>
+        scopeMembersApi({
+          env: env as unknown as "dev",
+          apiBase: "",
+          fetch: fakeFetch(200, {}),
+        }),
+      ).toThrow(/needs env "dev" or "prod"/);
+    },
+  );
+
   it("reads the scopes of one org from the host's API base", async () => {
     const fetch = fakeFetch(200, {
       scopes: [{ scope: "org:acme", kind: "org", label: "Acme" }],
     });
-    const api = scopeMembersApi({ apiBase: "/api", fetch });
+    const api = scopeMembersApi({ env: "dev", apiBase: "/api", fetch });
     expect(await api.scopes("acme")).toHaveLength(1);
-    expect(fetch.mock.calls[0][0]).toBe("/api/v1/scopes?org=acme");
+    expect(fetch.mock.calls[0][0]).toBe("/api/v1/scopes?org=acme&env=dev");
   });
 
   it("passes the scope id through, encoded, never rebuilt", async () => {
     const fetch = fakeFetch(200, { members: [] });
-    await scopeMembersApi({ apiBase: "", fetch }).members("app:acme:pharma_qr");
+    await scopeMembersApi({ env: "dev", apiBase: "", fetch }).members(
+      "app:acme:pharma_qr",
+    );
     expect(fetch.mock.calls[0][0]).toBe(
-      "/v1/scopes/app%3Aacme%3Apharma_qr/members",
+      "/v1/scopes/app%3Aacme%3Apharma_qr/members?env=dev",
     );
   });
 
   it("sends each change with the agreed verb, body and the CSRF value", async () => {
     const fetch = fakeFetch(200, {});
-    const api = scopeMembersApi({ apiBase: "", fetch, csrf: () => "c1" });
+    const api = scopeMembersApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => "c1",
+    });
     await api.invite("org:acme", {
       email: "new@example.test",
       role_name: "viewer",
@@ -53,7 +85,7 @@ describe("scopeMembersApi", () => {
     expect(calls).toEqual([
       [
         "POST",
-        "/v1/scopes/org%3Aacme/invites",
+        "/v1/scopes/org%3Aacme/invites?env=dev",
         JSON.stringify({
           email: "new@example.test",
           role_name: "viewer",
@@ -62,11 +94,11 @@ describe("scopeMembersApi", () => {
       ],
       [
         "PUT",
-        "/v1/scopes/org%3Aacme/members/s1/role",
+        "/v1/scopes/org%3Aacme/members/s1/role?env=dev",
         JSON.stringify({ role_name: "admin" }),
       ],
-      ["POST", "/v1/scopes/org%3Aacme/members/s1/suspend", undefined],
-      ["POST", "/v1/scopes/org%3Aacme/members/s1/resume", undefined],
+      ["POST", "/v1/scopes/org%3Aacme/members/s1/suspend?env=dev", undefined],
+      ["POST", "/v1/scopes/org%3Aacme/members/s1/resume?env=dev", undefined],
     ]);
     expect(
       (fetch.mock.calls[0][1]?.headers as Record<string, string>)[
@@ -77,19 +109,26 @@ describe("scopeMembersApi", () => {
 
   it("removes with DELETE and accepts an empty answer", async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
-    await scopeMembersApi({ apiBase: "", fetch, csrf: () => "c1" }).remove(
-      "org:acme",
-      "s1",
-    );
+    await scopeMembersApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => "c1",
+    }).remove("org:acme", "s1");
     expect(fetch.mock.calls[0]).toEqual([
-      "/v1/scopes/org%3Aacme/members/s1",
+      "/v1/scopes/org%3Aacme/members/s1?env=dev",
       expect.objectContaining({ method: "DELETE" }),
     ]);
   });
 
   it("refuses a write with no CSRF value and sends nothing", async () => {
     const fetch = fakeFetch(200, {});
-    const api = scopeMembersApi({ apiBase: "", fetch, csrf: () => null });
+    const api = scopeMembersApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => null,
+    });
     const error = await api.remove("org:acme", "s1").catch((e: unknown) => e);
     expect(error).toMatchObject({ code: "csrf_missing" });
     expect(scopeMembersErrorMessage(error)).toContain("Sign in again");
@@ -98,14 +137,18 @@ describe("scopeMembersApi", () => {
 
   it("reads with no CSRF value (a GET sends none)", async () => {
     const fetch = fakeFetch(200, { members: [] });
-    await scopeMembersApi({ apiBase: "", fetch, csrf: () => null }).members(
-      "org:acme",
-    );
+    await scopeMembersApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+      csrf: () => null,
+    }).members("org:acme");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("passes a contract code through", async () => {
     const api = scopeMembersApi({
+      env: "dev",
       apiBase: "",
       fetch: fakeFetch(403, { code: "reauth" }),
     });
@@ -117,6 +160,7 @@ describe("scopeMembersApi", () => {
 
   it("names a code outside the contract instead of mapping it", async () => {
     const api = scopeMembersApi({
+      env: "dev",
       apiBase: "",
       fetch: fakeFetch(500, { code: "kaboom" }),
     });
@@ -129,6 +173,7 @@ describe("scopeMembersApi", () => {
 
   it("reports no answer as a network error", async () => {
     const api = scopeMembersApi({
+      env: "dev",
       apiBase: "",
       fetch: vi.fn(async () => {
         throw new TypeError("offline");
@@ -156,4 +201,32 @@ it("has one sentence for every contract code", () => {
       /\.$/,
     );
   }
+});
+
+describe("loadScopeEnv", () => {
+  it.each(["dev", "prod"])(
+    "reads the host's env (%s) from its own config, with no env",
+    async (env) => {
+      const fetch = fakeFetch(200, { env, passwordPolicy: null });
+      expect(await loadScopeEnv({ apiBase: "/api", fetch })).toBe(env);
+      expect(fetch.mock.calls[0][0]).toBe("/api/v1/auth/config");
+    },
+  );
+
+  it("passes the host's 503 unknown_env through by name", async () => {
+    const fetch = fakeFetch(503, { code: "unknown_env" });
+    await expect(loadScopeEnv({ apiBase: "", fetch })).rejects.toMatchObject({
+      code: "unknown_env",
+      status: 503,
+    });
+  });
+
+  it.each([{}, { env: "staging" }, { env: null }])(
+    "refuses an answer without a known env (%j)",
+    async (body) => {
+      await expect(
+        loadScopeEnv({ apiBase: "", fetch: fakeFetch(200, body) }),
+      ).rejects.toMatchObject({ code: "unexpected", raw: "no env" });
+    },
+  );
 });

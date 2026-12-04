@@ -43,9 +43,12 @@ export {
 } from "./scoped/scope-members-screen";
 export type { ScopeMembersScreenProps } from "./scoped/scope-members-screen";
 export {
+  checkEnv,
+  loadScopeEnv,
   ScopeMembersError,
   scopeMembersApi,
   scopeMembersErrorMessage,
+  withEnv,
 } from "./scoped/scope-api";
 export type {
   ScopeClientCode,
@@ -73,6 +76,7 @@ export {
   BASE_ROLES,
   INVITE_DAYS,
   MEMBER_STATUSES as SCOPE_MEMBER_STATUSES,
+  SCOPE_ENVS,
   SCOPE_ERROR_CODES,
 } from "./scoped/scope-contract";
 export type {
@@ -86,6 +90,7 @@ export type {
   MemberStatus as ScopeMemberStatus,
   RoleDefinition,
   ScopeEntry,
+  ScopeEnv,
   ScopeErrorCode,
   ScopeId,
   ScopeKind,

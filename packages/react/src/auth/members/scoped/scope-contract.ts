@@ -93,5 +93,15 @@ export const SCOPE_ERROR_CODES = [
   "invite_exists",
   "not_member",
   "base_role_read_only",
+  "unknown_env",
+  "env_mismatch",
 ] as const;
 export type ScopeErrorCode = (typeof SCOPE_ERROR_CODES)[number];
+
+/**
+ * The env a cockpit scope route acts on. Every `/v1/scopes…` route and the capability menu take
+ * it as the query `?env=` (else 400 `unknown_env`); the host decides it (the cockpit's DEV/PROD
+ * switch, the env a portal or app is deployed in). There is no default.
+ */
+export const SCOPE_ENVS = ["dev", "prod"] as const;
+export type ScopeEnv = (typeof SCOPE_ENVS)[number];

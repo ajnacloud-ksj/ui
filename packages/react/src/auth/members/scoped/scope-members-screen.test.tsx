@@ -260,6 +260,18 @@ describe("explicit states, never a fallback", () => {
     );
   });
 
+  it("says the person is not a member (an operator on an org), with no list and no Invite", async () => {
+    const api = fakeApi(new ScopeMembersError("not_member", 404));
+    await show(api);
+    expect(byId("scope-members-not-member")?.textContent).toContain(
+      "You are not a member of Acme.",
+    );
+    expect(byId("scope-members-error")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText(/Invite/)).toBeNull();
+    expect(api.members).not.toHaveBeenCalled();
+  });
+
   it("refuses a malformed scope and asks the API nothing", async () => {
     const api = fakeApi(ADMIN);
     await show(api, "tenant:acme");
