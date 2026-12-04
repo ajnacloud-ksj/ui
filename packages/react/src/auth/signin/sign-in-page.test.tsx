@@ -54,6 +54,7 @@ function fakeMachine(initial: SignInState = { step: "password" }) {
     submitPassword: answer,
     submitTotp: answer,
     submitMfaSetupCode: answer,
+    submitAdminEmailCode: answer,
     submitNewPassword: answer,
     startForgot: answer,
     confirmForgot: answer,
@@ -202,6 +203,21 @@ describe("TOTP step", () => {
     await user.keyboard(code);
     await user.click(screen.getByTestId("signin-submit"));
     expect(machine.submitTotp).toHaveBeenCalledWith(code);
+  });
+});
+
+describe("R1: an admin with no authenticator", () => {
+  it("asks for the emailed code and sends it", async () => {
+    const code = fakeOneTimeCode();
+    const { user, machine } = renderPage({ step: "admin_email_code" });
+    expect(
+      screen.getByText(/We sent a 6-digit code to your email/),
+    ).toBeTruthy();
+    const first = screen.getByTestId("signin-totp").querySelector("input")!;
+    await user.click(first);
+    await user.keyboard(code);
+    await user.click(screen.getByTestId("signin-submit"));
+    expect(machine.submitAdminEmailCode).toHaveBeenCalledWith(code);
   });
 });
 

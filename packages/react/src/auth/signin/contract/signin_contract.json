@@ -1,6 +1,7 @@
 {
  "_comment": "Made by ajna-cloud-sdk tests/test_signin_contract.py; the ui repo keeps a byte copy. Do not edit by hand.",
  "answer_codes": [
+  "admin_mfa_contact_admin",
   "code_expired",
   "code_mismatch",
   "csrf_failed",

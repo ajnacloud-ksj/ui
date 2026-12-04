@@ -83,6 +83,8 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
     "Your access to this organisation is suspended. Contact your administrator.",
   not_org_member: "You are not a member of this organisation.",
   forbidden: "You cannot sign in here. Ask your administrator for access.",
+  admin_mfa_contact_admin:
+    "Your account needs an authenticator app. Ask your administrator to set it up.",
   invalid_request: "Sign-in could not be completed. Start again.",
   step_in_progress: "That step was already sent. Wait a moment.",
   mfa_reset_required:
@@ -241,6 +243,9 @@ export function SignInPage({
       case "totp":
         void run(() => machine.submitTotp(field(form, "code")));
         return;
+      case "admin_email_code":
+        void run(() => machine.submitAdminEmailCode(field(form, "code")));
+        return;
       case "mfa_setup":
         void run(() => machine.submitMfaSetupCode(field(form, "code")));
         return;
@@ -346,6 +351,19 @@ export function SignInPage({
         id={`${id}-code`}
         label="The 6-digit code from your authenticator app"
       />
+    );
+  } else if (state.step === "admin_email_code") {
+    title = "Set up two-step sign-in";
+    submitLabel = "Continue";
+    body = (
+      <>
+        <p className="text-sm text-ajna-muted-foreground">
+          Your account needs an authenticator app. We sent a 6-digit code to
+          your email. Enter it here to set up the app. The code works for 10
+          minutes, in this window only.
+        </p>
+        <Code id={`${id}-code`} label="The 6-digit code from the email" />
+      </>
     );
   } else if (state.step === "mfa_setup") {
     title = "Set up two-step sign-in";

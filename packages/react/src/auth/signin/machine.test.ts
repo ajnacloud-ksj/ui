@@ -60,6 +60,66 @@ function machine(steps: FakeSteps, extra: Partial<SignInDeps> = {}) {
   return createSignIn({ config: { orgSlug: "acme" }, steps, ...extra });
 }
 
+describe("R1: an admin with no authenticator", () => {
+  const SECRET = "JBSWY3DPEHPK3PXP";
+  it("the emailed code, then the set-up, then done", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "admin_email_code" }))
+      .on(
+        "admin-email",
+        ok({
+          step: "mfa_setup",
+          secret: SECRET,
+          otpauth_uri: `otpauth://totp/Ajna:ann?secret=${SECRET}&issuer=Ajna`,
+        }),
+      )
+      .on("mfa-setup/verify", ok({ step: "done", next: "/home" }));
+    const m = machine(steps);
+    expect((await m.submitPassword("ann@acme.test", PASSWORD)).state).toEqual({
+      step: "admin_email_code",
+    });
+    expect((await m.submitAdminEmailCode(` ${CODE} `)).state).toMatchObject({
+      step: "mfa_setup",
+      secret: SECRET,
+    });
+    expect((await m.submitMfaSetupCode(CODE)).state).toEqual({
+      step: "done",
+      next: "/home",
+    });
+    expect(steps.calls.map((c) => c.step)).toEqual([
+      "password",
+      "admin-email",
+      "mfa-setup/verify",
+    ]);
+    expect(steps.calls[1].body).toEqual({ code: CODE });
+  });
+
+  it("a short code is refused before any call; another step's state expires", async () => {
+    const steps = new FakeSteps().on(
+      "password",
+      ok({ step: "admin_email_code" }),
+    );
+    const m = machine(steps);
+    expect((await m.submitAdminEmailCode(CODE)).error).toBe("session_expired");
+    await m.submitPassword("ann@acme.test", PASSWORD);
+    expect((await m.submitAdminEmailCode("12345")).error).toBe("code_mismatch");
+    expect(steps.calls.map((c) => c.step)).toEqual(["password"]);
+  });
+
+  it("no verified email: back to the password with the administrator message", async () => {
+    const steps = new FakeSteps().on(
+      "password",
+      no(403, "admin_mfa_contact_admin"),
+    );
+    expect(
+      await machine(steps).submitPassword("ann@acme.test", PASSWORD),
+    ).toEqual({
+      state: { step: "password" },
+      error: "admin_mfa_contact_admin",
+    });
+  });
+});
+
 describe("the sign-in steps", () => {
   it("password, then the code, then done", async () => {
     const steps = new FakeSteps()
@@ -348,6 +408,7 @@ describe("the answer codes the page knows", () => {
       "MEMBERSHIP_SUSPENDED",
       "not_org_member",
       "forbidden",
+      "admin_mfa_contact_admin",
       "reload",
       "unavailable",
     ]);

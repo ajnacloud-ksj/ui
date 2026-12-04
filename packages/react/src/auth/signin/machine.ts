@@ -21,6 +21,8 @@ export interface OrgLink {
 export type SignInState =
   | { step: "password"; notice?: "password_reset" }
   | { step: "totp" }
+  /** R1: an admin with no authenticator: enter the code we emailed, then the set-up. */
+  | { step: "admin_email_code" }
   | { step: "mfa_setup"; otpauthUri: string; secret: string }
   | { step: "new_password" }
   | { step: "forgot_code" }
@@ -42,6 +44,7 @@ export const STEP_ERROR_CODES = [
   "MEMBERSHIP_SUSPENDED",
   "not_org_member",
   "forbidden",
+  "admin_mfa_contact_admin",
   "reload",
   "unavailable",
 ] as const;
@@ -61,7 +64,8 @@ export type StepPath =
   | "mfa-setup/verify"
   | "new-password"
   | "forgot"
-  | "forgot/confirm";
+  | "forgot/confirm"
+  | "admin-email";
 
 export type StepReply =
   | { ok: true; body: Record<string, unknown> }
@@ -91,6 +95,8 @@ export interface SignInMachine {
   submitPassword(loginId: string, password: string): Promise<StepResult>;
   submitTotp(code: string): Promise<StepResult>;
   submitMfaSetupCode(code: string): Promise<StepResult>;
+  /** R1: the 6-digit code the sign-in host emailed to an admin with no authenticator. */
+  submitAdminEmailCode(code: string): Promise<StepResult>;
   submitNewPassword(password: string): Promise<StepResult>;
   startForgot(loginId: string): Promise<StepResult>;
   confirmForgot(code: string, newPassword: string): Promise<StepResult>;
@@ -108,6 +114,8 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
   "MEMBERSHIP_SUSPENDED",
   // a host's account refusal without its own code (the SDK's _refusal default)
   "forbidden",
+  // an admin with no authenticator and no verified email (R1): only an administrator can help
+  "admin_mfa_contact_admin",
 ]);
 
 function errorCode(code: string): StepErrorCode {
@@ -165,6 +173,8 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
         return set({ step: "totp" });
       case "new_password":
         return set({ step: "new_password" });
+      case "admin_email_code":
+        return set({ step: "admin_email_code" });
       case "mfa_setup":
         return mfaSetup(reply.body);
       case "done": {
@@ -232,6 +242,11 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       if (state.step !== "mfa_setup") return stay("session_expired");
       if (!SIX_DIGITS.test(code.trim())) return stay("code_mismatch");
       return next(await steps.post("mfa-setup/verify", { code: code.trim() }));
+    },
+    async submitAdminEmailCode(code) {
+      if (state.step !== "admin_email_code") return stay("session_expired");
+      if (!SIX_DIGITS.test(code.trim())) return stay("code_mismatch");
+      return next(await steps.post("admin-email", { code: code.trim() }));
     },
     async submitNewPassword(password) {
       if (state.step !== "new_password") return stay("session_expired");
