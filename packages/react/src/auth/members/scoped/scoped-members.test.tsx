@@ -34,6 +34,9 @@ function fakeApi(scopes: ScopeEntry[] | Error): ScopeMembersApi {
     changeRole: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),
+    roleVersions: vi.fn(),
+    putRole: vi.fn(),
+    capabilityMenu: vi.fn(),
   };
 }
 

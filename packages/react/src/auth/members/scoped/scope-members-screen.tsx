@@ -27,10 +27,9 @@ import {
   stepUpFresh,
   validateMembers,
 } from "./scope-rules";
+import { STEP_UP_TICK_MS, systemClock, useClock } from "./use-clock";
 
-/** How often the screen re-checks the step-up window (ms), besides on window focus. */
-export const STEP_UP_TICK_MS = 15_000;
-const systemClock = () => Math.floor(Date.now() / 1000);
+export { STEP_UP_TICK_MS };
 
 export interface ScopeMembersScreenProps {
   api: ScopeMembersApi;
@@ -63,20 +62,6 @@ async function loadScope(api: ScopeMembersApi, scope: ScopeId) {
     can(me, "audit.read") ? api.audit(scope) : null,
   ]);
   return { me, members, roles, audit };
-}
-
-function useClock(nowSeconds: () => number): number {
-  const [now, setNow] = useState(nowSeconds);
-  useEffect(() => {
-    const tick = () => setNow(nowSeconds());
-    const timer = setInterval(tick, STEP_UP_TICK_MS);
-    window.addEventListener("focus", tick);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", tick);
-    };
-  }, [nowSeconds]);
-  return now;
 }
 
 function scopeProblem(scope: ScopeId): string | null {
