@@ -36,6 +36,7 @@ export * from "./components/icon-stack";
 export * from "./components/toggle";
 export * from "./components/toggle-group";
 export * from "./components/table";
+export * from "./components/data-table";
 export * from "./components/toast";
 export * from "./components/number-input";
 export * from "./components/search-input";
