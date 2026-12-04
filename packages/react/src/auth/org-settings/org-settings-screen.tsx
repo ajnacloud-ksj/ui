@@ -124,15 +124,15 @@ export function OrgSettingsScreen({
   const changed = Object.keys(changes).length > 0;
 
   /** Confirm, then save with the current version; a refusal is its own notice. */
-  const ask = (next: SettingChanges, run?: () => Promise<SettingChanges>) =>
+  const ask = (next: SettingChanges, action?: () => Promise<unknown>) =>
     setConfirming({
       title: "Change the org settings",
       description: describeChanges(next),
       confirmText: "Save",
       run: async () => {
         try {
-          const final = run ? await run() : next;
-          await api.save(scope, final, settings.version);
+          // A logo upload saves itself; every other change is one save.
+          await (action ? action() : api.save(scope, next, settings.version));
           setNotice(null);
         } catch (failure) {
           setNotice(orgSettingsErrorMessage(failure));
@@ -173,9 +173,7 @@ export function OrgSettingsScreen({
         onDraft={setDraft}
         onClear={(field) => ask({ [field]: "" })}
         onLogo={(file) =>
-          ask({ logo_url: file.name }, async () => ({
-            logo_url: await api.uploadLogo(scope, file),
-          }))
+          ask({ logo_url: file.name }, () => api.uploadLogo(scope, file))
         }
       />
       {editable && (

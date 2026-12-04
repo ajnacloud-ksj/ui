@@ -44,14 +44,19 @@ export type SettingChanges = Partial<{
   require_authenticator: boolean;
 }>;
 
-/** `POST /v1/scopes/{scope}/settings/logo-upload`. */
-export interface LogoUpload {
-  upload_url: string;
-  public_url: string;
-  expires_in: number;
-  max_bytes: number;
-  allowed_types: string[];
+/**
+ * `PUT /v1/scopes/{scope}/settings/logo` (body: the image, §14c "Logo upload, FINAL"). The
+ * platform API stores and serves the logo; the browser never writes to storage. The upload
+ * saves the logo itself: the answer carries the new version.
+ */
+export interface LogoSaved {
+  logo_url: string;
+  version: number;
 }
+
+/** The image types and the size a logo may have (§14c); the server checks both again. */
+export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const LOGO_MAX_BYTES = 262_144;
 
 /** The §14a codes, plus the two of the settings routes. */
 export const SETTINGS_ERROR_CODES = [

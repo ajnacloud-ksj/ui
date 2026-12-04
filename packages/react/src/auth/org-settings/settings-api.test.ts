@@ -64,30 +64,55 @@ describe("orgSettingsApi", () => {
     ]);
   });
 
-  it("uploads a logo: asks for the address, puts the file there without credentials, gives the public address", async () => {
+  it("sends the logo to the platform API as the body, with its type, and gets the saved logo", async () => {
     const fetch = routes({
-      "/v1/scopes/org%3Aacme/settings/logo-upload": [
+      "/v1/scopes/org%3Aacme/settings/logo": [
         200,
-        {
-          upload_url: "https://files.example.test/up",
-          public_url: "https://files.example.test/logo.png",
-          expires_in: 300,
-          max_bytes: 262144,
-          allowed_types: ["image/png"],
-        },
+        { logo_url: "https://cdn.example.test/acme/logo.png", version: 5 },
       ],
-      "https://files.example.test/up": [200, {}],
     });
     const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => "c1" });
     const file = new File(["png"], "logo.png", { type: "image/png" });
-    expect(await api.uploadLogo("org:acme", file)).toBe(
-      "https://files.example.test/logo.png",
-    );
-    const [first, second] = fetch.mock.calls as Call[];
-    expect(first[1]?.body).toBe(
-      JSON.stringify({ content_type: "image/png", size: 3 }),
-    );
-    expect(second[1]).toMatchObject({ method: "PUT", credentials: "omit" });
+    expect(await api.uploadLogo("org:acme", file)).toEqual({
+      logo_url: "https://cdn.example.test/acme/logo.png",
+      version: 5,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [, init] = fetch.mock.calls[0] as Call;
+    expect(init?.method).toBe("PUT");
+    expect(init?.body).toBe(file);
+    expect(init?.credentials).toBe("same-origin");
+    expect(init?.headers).toMatchObject({
+      "Content-Type": "image/png",
+      "X-Ajna-CSRF": "c1",
+    });
+  });
+
+  it("refuses an SVG by name before asking for an upload address", async () => {
+    const fetch = routes({});
+    const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => "c1" });
+    const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
+    await expect(api.uploadLogo("org:acme", svg)).rejects.toMatchObject({
+      code: "logo_type_refused",
+      raw: "image/svg+xml",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a type outside the allowed ones", "image/gif", 3, "logo_type_refused"],
+    ["a file over the size", "image/png", 262_145, "logo_too_large"],
+  ])("refuses %s before sending anything", async (_name, type, size, code) => {
+    const fetch = routes({});
+    const api = orgSettingsApi({ apiBase: "", fetch, csrf: () => "c1" });
+    const file = new File(["x".repeat(size)], "logo", { type });
+    await expect(api.uploadLogo("org:acme", file)).rejects.toMatchObject({
+      code,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      orgSettingsErrorMessage(new OrgSettingsError(code as never)),
+    ).toMatch(/\.$/);
   });
 
   it("names the refused field of invalid_value, and a refused logo", async () => {
