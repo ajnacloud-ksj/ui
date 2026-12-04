@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Banner } from "@/components/banner";
@@ -12,18 +12,31 @@ import {
 import { type AccountApi, accountErrorMessage } from "./account-api";
 import type { AccountMembership, AccountSession } from "./account-contract";
 
-interface SessionsSectionProps {
-  api: AccountApi;
-  sessions: readonly AccountSession[];
-  onChanged: () => void;
+type ListLoad<T> =
+  | { state: "loading" }
+  | { state: "failed"; error: unknown }
+  | { state: "ready"; items: T[] };
+
+/** Loads one list on its own, so a list that fails never blocks the rest of the screen. */
+function useList<T>(load: () => Promise<T[]>) {
+  const [list, setList] = useState<ListLoad<T>>({ state: "loading" });
+  const reload = useCallback(() => {
+    load().then(
+      (items) => setList({ state: "ready", items }),
+      (error: unknown) => setList({ state: "failed", error }),
+    );
+  }, [load]);
+  useEffect(reload, [reload]);
+  return [list, reload] as const;
 }
 
-/** Each recorded sign-in; end one, or all. Both are confirmed and recorded. */
-export function SessionsSection({
-  api,
-  sessions,
-  onChanged,
-}: SessionsSectionProps) {
+/**
+ * Sign out everywhere (always offered), and the recorded sign-ins: end one. Each end is
+ * confirmed and recorded by the server.
+ */
+export function SessionsSection({ api }: { api: AccountApi }) {
+  const load = useCallback(() => api.sessions(), [api]);
+  const [list, reload] = useList(load);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ask = (request: ConfirmRequest) =>
@@ -36,7 +49,7 @@ export function SessionsSection({
         } catch (failure) {
           setError(accountErrorMessage(failure));
         }
-        onChanged();
+        reload();
       },
     });
   return (
@@ -68,80 +81,114 @@ export function SessionsSection({
           title={error}
         />
       )}
-      <Table aria-label="Sessions">
-        <Table.Header>
-          <Table.Row>
-            <Table.Head>Device</Table.Head>
-            <Table.Head>Place</Table.Head>
-            <Table.Head>Last active</Table.Head>
-            <Table.Head>Actions</Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {sessions.map((s) => (
-            <Table.Row key={s.id} data-testid={`account-session-${s.id}`}>
-              <Table.Cell>
-                {s.browser} on {s.device}{" "}
-                {s.current && <Badge variant="info">This session</Badge>}
-              </Table.Cell>
-              <Table.Cell>{s.place}</Table.Cell>
-              <Table.Cell>{s.last_seen_at}</Table.Cell>
-              <Table.Cell>
-                {!s.current && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    data-testid={`account-session-${s.id}-end`}
-                    onClick={() =>
-                      ask({
-                        title: "End this session",
-                        description: `The session of ${s.browser} on ${s.device} ends.`,
-                        confirmText: "End the session",
-                        destructive: true,
-                        run: () => api.endSession(s.id),
-                      })
-                    }
-                  >
-                    End
-                  </Button>
-                )}
-              </Table.Cell>
-            </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
+      {list.state === "loading" && <p className="text-sm">Loading…</p>}
+      {list.state === "failed" && (
+        <Banner
+          variant="neutral"
+          size="sm"
+          data-testid="account-sessions-unavailable"
+          title={`The list of sessions is not available: ${accountErrorMessage(list.error)}`}
+        />
+      )}
+      {list.state === "ready" && (
+        <SessionsTable sessions={list.items} ask={ask} api={api} />
+      )}
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />
     </section>
   );
 }
 
+function SessionsTable({
+  sessions,
+  ask,
+  api,
+}: {
+  sessions: readonly AccountSession[];
+  ask: (request: ConfirmRequest) => void;
+  api: AccountApi;
+}) {
+  return (
+    <Table aria-label="Sessions">
+      <Table.Header>
+        <Table.Row>
+          <Table.Head>Device</Table.Head>
+          <Table.Head>Place</Table.Head>
+          <Table.Head>Last active</Table.Head>
+          <Table.Head>Actions</Table.Head>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {sessions.map((s) => (
+          <Table.Row key={s.id} data-testid={`account-session-${s.id}`}>
+            <Table.Cell>
+              {s.browser} on {s.device}{" "}
+              {s.current && <Badge variant="info">This session</Badge>}
+            </Table.Cell>
+            <Table.Cell>{s.place}</Table.Cell>
+            <Table.Cell>{s.last_seen_at}</Table.Cell>
+            <Table.Cell>
+              {!s.current && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid={`account-session-${s.id}-end`}
+                  onClick={() =>
+                    ask({
+                      title: "End this session",
+                      description: `The session of ${s.browser} on ${s.device} ends.`,
+                      confirmText: "End the session",
+                      destructive: true,
+                      run: () => api.endSession(s.id),
+                    })
+                  }
+                >
+                  End
+                </Button>
+              )}
+            </Table.Cell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </Table>
+  );
+}
+
 interface MembershipsSectionProps {
-  memberships: readonly AccountMembership[];
+  api: AccountApi;
   /** The host opens a membership (for example, the app's door). Without it, no button shows. */
   onOpen?: (membership: AccountMembership) => void;
 }
 
-/** Each org and app the person belongs to, with the role, as the server lists them. */
-export function MembershipsSection({
-  memberships,
-  onOpen,
-}: MembershipsSectionProps) {
+/** Each org and app the person belongs to, with the role and the cockpit's name for it. */
+export function MembershipsSection({ api, onOpen }: MembershipsSectionProps) {
+  const load = useCallback(() => api.memberships(), [api]);
+  const [list] = useList(load);
   return (
     <section aria-label="Your memberships" className="space-y-3">
       <h3 className="text-base font-semibold">Your memberships</h3>
-      {memberships.length === 0 ? (
+      {list.state === "loading" && <p className="text-sm">Loading…</p>}
+      {list.state === "failed" && (
+        <Banner
+          variant="destructive"
+          size="sm"
+          data-testid="account-memberships-error"
+          title={accountErrorMessage(list.error)}
+        />
+      )}
+      {list.state === "ready" && list.items.length === 0 && (
         <p className="text-sm" data-testid="account-memberships-empty">
           You are not a member of an org or an app.
         </p>
-      ) : (
+      )}
+      {list.state === "ready" && list.items.length > 0 && (
         <ul className="space-y-1 text-sm">
-          {memberships.map((m) => (
+          {list.items.map((m) => (
             <li
               key={m.scope}
               data-testid={`account-membership-${m.scope}`}
               className="flex items-center gap-2"
             >
-              <span>{m.label}</span>
+              <span>{m.label ?? `${m.scope} (name not listed)`}</span>
               <Badge variant="outline">{m.role_name}</Badge>
               {onOpen && (
                 <Button size="sm" variant="ghost" onClick={() => onOpen(m)}>

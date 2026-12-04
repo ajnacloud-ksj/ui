@@ -6,18 +6,13 @@ import { Field, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 import { PasswordInput } from "@/components/password-input";
 
-import { AuthenticatorQr, CodeField } from "../shared/authenticator-parts";
 import {
   passwordRuleProblems,
   passwordRuleText,
 } from "../shared/password-rule";
 import type { PasswordPolicy } from "../signin/http";
-import {
-  type AccountApi,
-  AccountError,
-  accountErrorMessage,
-} from "./account-api";
-import type { AuthenticatorSetup, Profile } from "./account-contract";
+import { type AccountApi, accountErrorMessage } from "./account-api";
+import { NAME_MAX, type Profile } from "./account-contract";
 
 /** Runs one change, and gives back the sentence for its failure (or null). */
 async function attempt(run: () => Promise<void>): Promise<string | null> {
@@ -100,7 +95,11 @@ export function ProfileSection({ api, profile, onChanged }: SectionProps) {
         </Field>
         <Button
           type="submit"
-          disabled={name.trim() === "" || name.trim() === profile.name}
+          disabled={
+            name.trim() === "" ||
+            name.trim().length > NAME_MAX ||
+            name.trim() === profile.name
+          }
           data-testid="account-name-save"
         >
           Save the name
@@ -194,126 +193,6 @@ export function PasswordSection({
         </Button>
       </form>
       <Outcome error={error} done={done} id="account-password" />
-    </section>
-  );
-}
-
-/**
- * Add or replace the authenticator. Step-up first: the current password, and the current code
- * when one exists. There is no "remove" (an admin must keep one; the server refuses it too).
- */
-export function AuthenticatorSection({
-  api,
-  profile,
-  onChanged,
-}: SectionProps) {
-  const id = useId();
-  const [setup, setSetup] = useState<AuthenticatorSetup | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  async function begin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const proof = {
-      current_password: value(form, "current"),
-      ...(profile.has_authenticator
-        ? { current_code: value(form, "current_code") }
-        : {}),
-    };
-    form.reset();
-    try {
-      setSetup(await api.beginAuthenticator(proof));
-      setError(null);
-    } catch (failure) {
-      setError(accountErrorMessage(failure));
-    }
-  }
-  /** Back to the step-up: the set-up (and its secret) leaves the page. */
-  const restart = () => setSetup(null);
-  async function verify(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const code = value(event.currentTarget, "code");
-    try {
-      await api.verifyAuthenticator(code);
-    } catch (failure) {
-      setError(accountErrorMessage(failure));
-      // A wrong code can be typed again; any other refusal ends this set-up.
-      const retry =
-        failure instanceof AccountError && failure.code === "invalid_code";
-      if (!retry) restart();
-      return;
-    }
-    setError(null);
-    restart();
-    setDone(
-      "Your authenticator is set. We sent you an email about this change.",
-    );
-    onChanged();
-  }
-  return (
-    <section aria-label="Authenticator" className="space-y-3">
-      <h3 className="text-base font-semibold">Authenticator</h3>
-      <p className="text-sm" data-testid="account-authenticator-state">
-        {profile.has_authenticator
-          ? "Your account uses an authenticator app."
-          : "Your account has no authenticator app."}
-      </p>
-      {setup === null ? (
-        <form className="space-y-3" onSubmit={(e) => void begin(e)}>
-          <Field>
-            <FieldLabel htmlFor={`${id}-current`}>Current password</FieldLabel>
-            <PasswordInput
-              id={`${id}-current`}
-              name="current"
-              autoComplete="current-password"
-              data-testid="account-authenticator-password"
-            />
-          </Field>
-          {profile.has_authenticator && (
-            <CodeField
-              id={`${id}-current-code`}
-              name="current_code"
-              label="The code from your current authenticator app"
-              data-testid="account-authenticator-current-code"
-            />
-          )}
-          <Button type="submit" data-testid="account-authenticator-begin">
-            {profile.has_authenticator
-              ? "Replace the authenticator"
-              : "Add an authenticator"}
-          </Button>
-        </form>
-      ) : (
-        <form className="space-y-3" onSubmit={(e) => void verify(e)}>
-          <AuthenticatorQr
-            id={id}
-            otpauthUri={setup.otpauth_uri}
-            secret={setup.secret}
-            data-testid="account-authenticator-qr"
-          />
-          <CodeField
-            id={`${id}-code`}
-            label="The 6-digit code from your authenticator app"
-            data-testid="account-authenticator-code"
-          />
-          <div className="flex gap-2">
-            <Button type="submit" data-testid="account-authenticator-verify">
-              Turn on
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setError(null);
-                restart();
-              }}
-              data-testid="account-authenticator-cancel"
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-      <Outcome error={error} done={done} id="account-authenticator" />
     </section>
   );
 }

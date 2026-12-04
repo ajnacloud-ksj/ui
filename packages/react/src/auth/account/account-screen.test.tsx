@@ -20,7 +20,7 @@ const POLICY = {
   requireSymbol: false,
 };
 const PROFILE: Profile = {
-  sub: "sub-ana",
+  user_id: "sub-ana",
   email: "ana@example.test",
   name: "Ana",
   has_authenticator: true,
@@ -66,8 +66,18 @@ function fakeApi(profile: Profile | Error = PROFILE): AccountApi {
       {
         scope: "org:acme",
         kind: "org" as const,
-        label: "Acme",
+        org: "acme",
+        app_ns: null,
         role_name: "admin",
+        label: "Acme",
+      },
+      {
+        scope: "app:acme:gone",
+        kind: "app" as const,
+        org: "acme",
+        app_ns: "gone",
+        role_name: "viewer",
+        label: null,
       },
     ]),
   };
@@ -100,6 +110,16 @@ describe("profile", () => {
     expect(api.updateName).toHaveBeenCalledWith("Ana Rao");
     expect(await screen.findByTestId("account-name-done")).toBeTruthy();
   });
+
+  it("does not offer to save a name over 256 characters", async () => {
+    await show(fakeApi());
+    await userEvent.clear(field("account-name"));
+    await userEvent.click(field("account-name"));
+    await userEvent.paste("x".repeat(257));
+    expect(
+      (screen.getByTestId("account-name-save") as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
 });
 
 describe("password", () => {
@@ -129,26 +149,6 @@ describe("password", () => {
     expect(api.changePassword).toHaveBeenCalledWith(current, proposed);
   });
 
-  it("clears every password field after a refused change", async () => {
-    const api = fakeApi();
-    vi.mocked(api.changePassword).mockRejectedValueOnce(
-      new AccountError("password_reused", 400),
-    );
-    const proposed = fakePassword();
-    await show(api);
-    await userEvent.type(field("account-password-current"), fakePassword());
-    await userEvent.type(field("account-password-new"), proposed);
-    await userEvent.type(field("account-password-repeat"), proposed);
-    await userEvent.click(screen.getByTestId("account-password-save"));
-    await screen.findByTestId("account-password-error");
-    for (const id of [
-      "account-password-current",
-      "account-password-new",
-      "account-password-repeat",
-    ])
-      expect(field(id).value, id).toBe("");
-  });
-
   it("refuses two different new passwords before sending", async () => {
     const api = fakeApi();
     await show(api);
@@ -162,69 +162,86 @@ describe("password", () => {
     );
   });
 
-  it("shows a wrong current password as its own sentence", async () => {
-    const api = fakeApi();
-    vi.mocked(api.changePassword).mockRejectedValueOnce(
-      new AccountError("wrong_password", 400),
-    );
-    const proposed = fakePassword();
-    await show(api);
-    await userEvent.type(field("account-password-current"), fakePassword());
-    await userEvent.type(field("account-password-new"), proposed);
-    await userEvent.type(field("account-password-repeat"), proposed);
-    await userEvent.click(screen.getByTestId("account-password-save"));
-    expect(
-      (await screen.findByTestId("account-password-error")).textContent,
-    ).toContain("current password is not correct");
-  });
+  it.each([
+    ["wrong_password", "current password is not correct"],
+    ["invalid_password", "did not accept the new password"],
+  ] as const)(
+    "shows %s as its own sentence and clears every field",
+    async (code, words) => {
+      const api = fakeApi();
+      vi.mocked(api.changePassword).mockRejectedValueOnce(
+        new AccountError(code, 400),
+      );
+      const proposed = fakePassword();
+      await show(api);
+      await userEvent.type(field("account-password-current"), fakePassword());
+      await userEvent.type(field("account-password-new"), proposed);
+      await userEvent.type(field("account-password-repeat"), proposed);
+      await userEvent.click(screen.getByTestId("account-password-save"));
+      expect(
+        (await screen.findByTestId("account-password-error")).textContent,
+      ).toContain(words);
+      for (const id of [
+        "account-password-current",
+        "account-password-new",
+        "account-password-repeat",
+      ])
+        expect(field(id).value, id).toBe("");
+    },
+  );
 });
 
-describe("authenticator", () => {
-  it("replaces it after step-up (password and current code), then verifies the new code", async () => {
-    const api = fakeApi();
-    const password = fakePassword();
-    const [oldCode, newCode] = [fakeOneTimeCode(), fakeOneTimeCode()];
+describe("authenticator (step-up = a sign-in within the hour)", () => {
+  it("adds one with no proof in the request, then verifies the code", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    const code = fakeOneTimeCode();
     await show(api);
-    await userEvent.type(field("account-authenticator-password"), password);
-    await typeCode("account-authenticator-current-code", oldCode);
+    expect(byId("account-authenticator-begin")?.textContent).toBe(
+      "Add an authenticator",
+    );
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
-    expect(api.beginAuthenticator).toHaveBeenCalledWith({
-      current_password: password,
-      current_code: oldCode,
-    });
+    expect(api.beginAuthenticator).toHaveBeenCalledWith();
     expect(await screen.findByTestId("account-authenticator-qr")).toBeTruthy();
-    await typeCode("account-authenticator-code", newCode);
+    await typeCode("account-authenticator-code", code);
     await userEvent.click(screen.getByTestId("account-authenticator-verify"));
-    expect(api.verifyAuthenticator).toHaveBeenCalledWith(newCode);
+    expect(api.verifyAuthenticator).toHaveBeenCalledWith(code);
     expect(
       (await screen.findByTestId("account-authenticator-done")).textContent,
     ).toContain("email");
   });
 
-  it("asks only for the password when there is no authenticator, and offers no removal", async () => {
-    await show(fakeApi({ ...PROFILE, has_authenticator: false }));
-    expect(byId("account-authenticator-current-code")).toBeNull();
-    expect(screen.getByTestId("account-authenticator-begin").textContent).toBe(
-      "Add an authenticator",
-    );
+  it("confirms a replace before it starts, and offers no removal", async () => {
+    const api = fakeApi();
+    await show(api);
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(api.beginAuthenticator).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.beginAuthenticator).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+  });
+
+  it("shows reauth (an old sign-in) as its own sentence", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
+      new AccountError("reauth", 403),
+    );
+    await show(api);
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("Sign in again");
   });
 
   async function reachSetup(api: AccountApi) {
     await show(api);
-    await userEvent.type(
-      field("account-authenticator-password"),
-      fakePassword(),
-    );
-    await typeCode("account-authenticator-current-code", fakeOneTimeCode());
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
     await screen.findByTestId("account-authenticator-qr");
   }
 
-  it("lets the person type a wrong code again", async () => {
-    const api = fakeApi();
+  it("lets the person type a wrong code again (code_mismatch)", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
     vi.mocked(api.verifyAuthenticator).mockRejectedValueOnce(
-      new AccountError("invalid_code", 400),
+      new AccountError("code_mismatch", 400),
     );
     await reachSetup(api);
     await typeCode("account-authenticator-code", fakeOneTimeCode());
@@ -235,57 +252,25 @@ describe("authenticator", () => {
     expect(byId("account-authenticator-qr")).not.toBeNull();
   });
 
-  it("returns to the step-up when the set-up expired: the secret leaves the page", async () => {
-    const api = fakeApi();
+  it("ends the set-up on any other refusal: the secret leaves the page", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
     vi.mocked(api.verifyAuthenticator).mockRejectedValueOnce(
-      new AccountError("setup_expired", 410),
+      new AccountError("not_supported", 409),
     );
     await reachSetup(api);
     await typeCode("account-authenticator-code", fakeOneTimeCode());
     await userEvent.click(screen.getByTestId("account-authenticator-verify"));
     expect(
       (await screen.findByTestId("account-authenticator-error")).textContent,
-    ).toContain("Start again");
+    ).toContain("sign-in provider manages this");
     expect(byId("account-authenticator-qr")).toBeNull();
-    expect(byId("account-authenticator-begin")).not.toBeNull();
   });
 
-  it("cancels a set-up back to the step-up", async () => {
-    await reachSetup(fakeApi());
+  it("cancels a set-up", async () => {
+    await reachSetup(fakeApi({ ...PROFILE, has_authenticator: false }));
     await userEvent.click(screen.getByTestId("account-authenticator-cancel"));
     expect(byId("account-authenticator-qr")).toBeNull();
     expect(byId("account-authenticator-begin")).not.toBeNull();
-  });
-
-  it("clears the typed password after a refused step-up", async () => {
-    const api = fakeApi();
-    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
-      new AccountError("wrong_password", 400),
-    );
-    await show(api);
-    await userEvent.type(
-      field("account-authenticator-password"),
-      fakePassword(),
-    );
-    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
-    await screen.findByTestId("account-authenticator-error");
-    expect(field("account-authenticator-password").value).toBe("");
-  });
-
-  it("shows a refused step-up as its own sentence", async () => {
-    const api = fakeApi();
-    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
-      new AccountError("invalid_code", 400),
-    );
-    await show(api);
-    await userEvent.type(
-      field("account-authenticator-password"),
-      fakePassword(),
-    );
-    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
-    expect(
-      (await screen.findByTestId("account-authenticator-error")).textContent,
-    ).toContain("code is not correct");
   });
 });
 
@@ -293,6 +278,7 @@ describe("sessions and memberships", () => {
   it("lists the sessions, marks this one, and ends another after a confirmation", async () => {
     const api = fakeApi();
     await show(api);
+    await screen.findByTestId("account-session-s2");
     expect(byId("account-session-s1")?.textContent).toContain("This session");
     expect(byId("account-session-s1-end")).toBeNull();
     await userEvent.click(screen.getByTestId("account-session-s2-end"));
@@ -301,15 +287,22 @@ describe("sessions and memberships", () => {
     expect(api.endSession).toHaveBeenCalledWith("s2");
   });
 
-  it("signs out everywhere after a confirmation", async () => {
+  it("keeps Sign out everywhere and the rest of the screen when the session list is not served", async () => {
     const api = fakeApi();
+    vi.mocked(api.sessions).mockRejectedValueOnce(
+      new AccountError("unexpected", 404, "HTTP 404"),
+    );
     await show(api);
+    expect(
+      (await screen.findByTestId("account-sessions-unavailable")).textContent,
+    ).toContain("not available");
+    expect(byId("account-email")).not.toBeNull();
     await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
     await confirm();
     expect(api.signOutEverywhere).toHaveBeenCalled();
   });
 
-  it("shows a refused end (step-up) as its own sentence", async () => {
+  it("shows a refused sign-out (reauth) as its own sentence", async () => {
     const api = fakeApi();
     vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
       new AccountError("reauth", 403),
@@ -322,11 +315,16 @@ describe("sessions and memberships", () => {
     ).toContain("Sign in again");
   });
 
-  it("lists the memberships from the server and opens one through the host", async () => {
+  it("names each membership, says when the cockpit lists no name, and opens one through the host", async () => {
     const onOpen = vi.fn();
     await show(fakeApi(), { onOpenMembership: onOpen });
-    expect(byId("account-membership-org:acme")?.textContent).toContain("admin");
-    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(
+      (await screen.findByTestId("account-membership-org:acme")).textContent,
+    ).toContain("Acme");
+    expect(byId("account-membership-app:acme:gone")?.textContent).toContain(
+      "app:acme:gone (name not listed)",
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Open" })[0]);
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "org:acme" }),
     );
@@ -334,9 +332,9 @@ describe("sessions and memberships", () => {
 });
 
 describe("explicit states", () => {
-  it("shows a failed load as its own state", async () => {
-    await show(fakeApi(new AccountError("forbidden", 403)));
-    expect(byId("account-error")?.textContent).toContain("permission");
+  it("shows a failed profile load as its own state", async () => {
+    await show(fakeApi(new AccountError("person_session_required", 401)));
+    expect(byId("account-error")?.textContent).toContain("Sign in again");
   });
 
   it("asks for no sessions or memberships when the host leaves them out", async () => {

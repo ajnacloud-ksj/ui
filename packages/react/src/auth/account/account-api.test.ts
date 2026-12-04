@@ -21,14 +21,12 @@ describe("accountApi", () => {
   it("sends each own-account call with the agreed verb, path and body", async () => {
     const fetch = fakeFetch(200, { sessions: [], scopes: [] });
     const api = accountApi({ apiBase: "/api", fetch, csrf: () => "c1" });
+    // (memberships: an empty list asks the cockpit for no names)
     const [current, proposed] = [fakePassword(), fakePassword()];
-    const [oldCode, newCode] = [fakeOneTimeCode(), fakeOneTimeCode()];
+    const newCode = fakeOneTimeCode();
     await api.updateName("Ana");
     await api.changePassword(current, proposed);
-    await api.beginAuthenticator({
-      current_password: current,
-      current_code: oldCode,
-    });
+    await api.beginAuthenticator();
     await api.verifyAuthenticator(newCode);
     await api.sessions();
     await api.endSession("s/1");
@@ -43,11 +41,7 @@ describe("accountApi", () => {
         "/api/v1/me/change-password",
         JSON.stringify({ current, proposed }),
       ],
-      [
-        "POST",
-        "/api/v1/me/authenticator/begin",
-        JSON.stringify({ current_password: current, current_code: oldCode }),
-      ],
+      ["POST", "/api/v1/me/authenticator/begin", undefined],
       [
         "POST",
         "/api/v1/me/authenticator/verify",
@@ -58,6 +52,54 @@ describe("accountApi", () => {
       ["POST", "/api/v1/me/sign-out-everywhere", undefined],
       ["GET", "/api/v1/me/memberships", undefined],
     ]);
+  });
+
+  it("names each membership from the cockpit's scope list, once per org, and says when it cannot", async () => {
+    const answers: Record<string, unknown> = {
+      "/v1/me/memberships": {
+        scopes: [
+          {
+            scope: "org:acme",
+            kind: "org",
+            org: "acme",
+            app_ns: null,
+            role_name: "admin",
+          },
+          {
+            scope: "app:acme:pharma_qr",
+            kind: "app",
+            org: "acme",
+            app_ns: "pharma_qr",
+            role_name: "member",
+          },
+          {
+            scope: "app:acme:gone",
+            kind: "app",
+            org: "acme",
+            app_ns: "gone",
+            role_name: "viewer",
+          },
+        ],
+      },
+      "/v1/scopes?org=acme": {
+        scopes: [
+          { scope: "org:acme", kind: "org", label: "Acme" },
+          {
+            scope: "app:acme:pharma_qr",
+            kind: "app",
+            label: "Pharma QR",
+            app_name: "pharma-qr",
+          },
+        ],
+      },
+    };
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+      async (url) =>
+        new Response(JSON.stringify(answers[url]), { status: 200 }),
+    );
+    const list = await accountApi({ apiBase: "", fetch }).memberships();
+    expect(list.map((m) => m.label)).toEqual(["Acme", "Pharma QR", null]);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a write with no CSRF value and sends nothing", async () => {
@@ -95,13 +137,14 @@ describe("accountApi", () => {
       "reauth",
       "forbidden",
       "wrong_password",
-      "password_rule",
-      "password_reused",
-      "invalid_code",
-      "setup_expired",
-      "session_not_found",
-      "contact_admin",
+      "invalid_password",
+      "code_mismatch",
       "invalid_value",
+      "rate_limited",
+      "unavailable",
+      "person_session_required",
+      "not_supported",
+      "session_not_found",
       "network",
       "csrf_missing",
     ] as const)
