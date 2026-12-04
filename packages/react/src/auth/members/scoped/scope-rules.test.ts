@@ -9,6 +9,7 @@ import {
   pickScope,
   roleRank,
   ScopeContractError,
+  scopeParts,
   stepUpFresh,
   validateMembers,
 } from "./scope-rules";
@@ -52,6 +53,18 @@ describe("checkScope: checks a received id, never builds one", () => {
   );
 });
 
+describe("scopeParts: reads a received id", () => {
+  it("gives the org and the app namespace", () => {
+    expect(scopeParts("app:acme:pharma_qr")).toEqual({
+      kind: "app",
+      org: "acme",
+      appNs: "pharma_qr",
+    });
+    expect(scopeParts("org:acme")).toEqual({ kind: "org", org: "acme" });
+    expect(scopeParts("platform")).toEqual({ kind: "platform" });
+  });
+});
+
 describe("pickScope", () => {
   const scopes = [
     { scope: "org:acme", kind: "org" as const, label: "Acme" },
@@ -67,6 +80,37 @@ describe("pickScope", () => {
     expect(
       pickScope(scopes, { kind: "app", org: "acme", app: "pharma-qr" })?.scope,
     ).toBe("app:acme:pharma_qr");
+  });
+
+  it("checks the org in the id itself, not only the server's filter", () => {
+    const other = [
+      { scope: "org:globex", kind: "org" as const, label: "Globex" },
+      {
+        scope: "app:globex:pharma_qr",
+        kind: "app" as const,
+        label: "Pharma QR",
+        app_name: "pharma-qr",
+      },
+    ];
+    expect(pickScope(other, { kind: "org", org: "acme" })).toBeUndefined();
+    expect(
+      pickScope(other, { kind: "app", org: "acme", app: "pharma-qr" }),
+    ).toBeUndefined();
+  });
+
+  it("skips a listed entry whose id is malformed or of another kind", () => {
+    expect(
+      pickScope([{ scope: "tenant:acme", kind: "org", label: "x" }], {
+        kind: "org",
+        org: "acme",
+      }),
+    ).toBeUndefined();
+    expect(
+      pickScope([{ scope: "app:acme:x", kind: "org", label: "x" }], {
+        kind: "org",
+        org: "acme",
+      }),
+    ).toBeUndefined();
   });
 
   it("finds nothing for an unlisted place (no guess)", () => {

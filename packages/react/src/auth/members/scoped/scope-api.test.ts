@@ -44,6 +44,7 @@ describe("scopeMembersApi", () => {
     });
     await api.changeRole("org:acme", "s1", "admin");
     await api.setStatus("org:acme", "s1", "suspended");
+    await api.setStatus("org:acme", "s1", "active");
     const calls = fetch.mock.calls.map(([url, init]) => [
       init?.method,
       url,
@@ -60,15 +61,12 @@ describe("scopeMembersApi", () => {
         }),
       ],
       [
-        "PATCH",
-        "/v1/scopes/org%3Aacme/members/s1",
+        "PUT",
+        "/v1/scopes/org%3Aacme/members/s1/role",
         JSON.stringify({ role_name: "admin" }),
       ],
-      [
-        "PATCH",
-        "/v1/scopes/org%3Aacme/members/s1",
-        JSON.stringify({ status: "suspended" }),
-      ],
+      ["POST", "/v1/scopes/org%3Aacme/members/s1/suspend", undefined],
+      ["POST", "/v1/scopes/org%3Aacme/members/s1/resume", undefined],
     ]);
     expect(
       (fetch.mock.calls[0][1]?.headers as Record<string, string>)[
@@ -79,11 +77,31 @@ describe("scopeMembersApi", () => {
 
   it("removes with DELETE and accepts an empty answer", async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
-    await scopeMembersApi({ apiBase: "", fetch }).remove("org:acme", "s1");
+    await scopeMembersApi({ apiBase: "", fetch, csrf: () => "c1" }).remove(
+      "org:acme",
+      "s1",
+    );
     expect(fetch.mock.calls[0]).toEqual([
       "/v1/scopes/org%3Aacme/members/s1",
       expect.objectContaining({ method: "DELETE" }),
     ]);
+  });
+
+  it("refuses a write with no CSRF value and sends nothing", async () => {
+    const fetch = fakeFetch(200, {});
+    const api = scopeMembersApi({ apiBase: "", fetch, csrf: () => null });
+    const error = await api.remove("org:acme", "s1").catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "csrf_missing" });
+    expect(scopeMembersErrorMessage(error)).toContain("Sign in again");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reads with no CSRF value (a GET sends none)", async () => {
+    const fetch = fakeFetch(200, { members: [] });
+    await scopeMembersApi({ apiBase: "", fetch, csrf: () => null }).members(
+      "org:acme",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("passes a contract code through", async () => {

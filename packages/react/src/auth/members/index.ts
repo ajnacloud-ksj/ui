@@ -48,6 +48,7 @@ export {
   scopeMembersErrorMessage,
 } from "./scoped/scope-api";
 export type {
+  ScopeClientCode,
   ScopeMembersApi,
   ScopeMembersApiOptions,
   ScopeMembersFetch,
@@ -56,13 +57,18 @@ export {
   assignableRoles,
   can,
   checkScope,
+  scopeParts,
   leastRole,
   pickScope,
   ScopeContractError,
   stepUpFresh,
   validateMembers,
 } from "./scoped/scope-rules";
-export type { MemberProblem, ScopePlace } from "./scoped/scope-rules";
+export type {
+  MemberProblem,
+  ScopeParts,
+  ScopePlace,
+} from "./scoped/scope-rules";
 export {
   BASE_ROLES,
   INVITE_DAYS,

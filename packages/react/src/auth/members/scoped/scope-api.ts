@@ -19,13 +19,13 @@ const KNOWN = new Set<string>(SCOPE_ERROR_CODES);
 
 export class ScopeMembersError extends Error {
   /** A contract code, "network" (no answer) or "unexpected" (an answer outside the contract). */
-  readonly code: ScopeErrorCode | "network" | "unexpected";
+  readonly code: ScopeClientCode;
   readonly status: number | null;
   /** The server's own code when it is outside the contract (or the HTTP status). */
   readonly raw: string | null;
 
   constructor(
-    code: ScopeErrorCode | "network" | "unexpected",
+    code: ScopeClientCode,
     status: number | null = null,
     raw: string | null = null,
   ) {
@@ -37,7 +37,11 @@ export class ScopeMembersError extends Error {
   }
 }
 
-const MESSAGES: Record<ScopeErrorCode | "network", string> = {
+/** Codes the client itself raises: no answer, no CSRF value to send, or an off-contract answer. */
+export type ScopeClientCode =
+  ScopeErrorCode | "network" | "csrf_missing" | "unexpected";
+
+const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
   reauth:
     "Sign in again to change members: admin changes need a sign-in from the last hour.",
   forbidden: "You do not have the permission to do this here.",
@@ -52,6 +56,8 @@ const MESSAGES: Record<ScopeErrorCode | "network", string> = {
   not_member: "This person is not a member here.",
   base_role_read_only: "The base roles cannot be changed.",
   network: "The platform did not answer. Try again in a few minutes.",
+  csrf_missing:
+    "Your session is missing its security value. Sign in again, then try the change.",
 };
 
 /** The sentence for an error from this client (or any other thrown value). */
@@ -137,8 +143,10 @@ export function scopeMembersApi({
   async function send<T>(method: string, url: string, body?: unknown) {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (method !== "GET") {
+      // A write without its CSRF value is refused here, never sent without it.
       const token = csrf();
-      if (token) headers["X-Ajna-CSRF"] = token;
+      if (!token) throw new ScopeMembersError("csrf_missing");
+      headers["X-Ajna-CSRF"] = token;
     }
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let response: Response;
@@ -189,11 +197,14 @@ export function scopeMembersApi({
     invite: (scope, input) =>
       send<Membership>("POST", scopePath(scope, "/invites"), input),
     changeRole: (scope, sub, roleName) =>
-      send<Membership>("PATCH", memberPath(scope, sub), {
+      send<Membership>("PUT", `${memberPath(scope, sub)}/role`, {
         role_name: roleName,
       }),
     setStatus: (scope, sub, status) =>
-      send<Membership>("PATCH", memberPath(scope, sub), { status }),
+      send<Membership>(
+        "POST",
+        `${memberPath(scope, sub)}/${status === "suspended" ? "suspend" : "resume"}`,
+      ),
     remove: (scope, sub) => send<void>("DELETE", memberPath(scope, sub)),
   };
 }
