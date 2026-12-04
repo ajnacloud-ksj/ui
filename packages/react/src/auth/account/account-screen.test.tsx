@@ -1,0 +1,382 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  fakeAuthenticatorSecret,
+  fakeOneTimeCode,
+  fakeOtpauthUri,
+  fakePassword,
+} from "../testing/fakes";
+import { type AccountApi, AccountError } from "./account-api";
+import type { Profile } from "./account-contract";
+import { AccountScreen } from "./account-screen";
+
+const POLICY = {
+  minLength: 12,
+  requireUpper: true,
+  requireLower: true,
+  requireDigit: true,
+  requireSymbol: false,
+};
+const PROFILE: Profile = {
+  user_id: "sub-ana",
+  email: "ana@example.test",
+  name: "Ana",
+  has_authenticator: true,
+};
+
+function fakeApi(profile: Profile | Error = PROFILE): AccountApi {
+  const secret = fakeAuthenticatorSecret();
+  return {
+    profile: vi.fn(async () => {
+      if (profile instanceof Error) throw profile;
+      return profile;
+    }),
+    updateName: vi.fn(async () => undefined),
+    changePassword: vi.fn(async () => undefined),
+    beginAuthenticator: vi.fn(async () => ({
+      otpauth_uri: fakeOtpauthUri(secret),
+      secret,
+    })),
+    verifyAuthenticator: vi.fn(async () => undefined),
+    sessions: vi.fn(async () => [
+      {
+        id: "s1",
+        device: "Mac",
+        browser: "Safari",
+        started_at: "2026-12-04T08:00:00Z",
+        last_seen_at: "2026-12-04T09:00:00Z",
+        place: "Pune, India",
+        current: true,
+      },
+      {
+        id: "s2",
+        device: "Phone",
+        browser: "Chrome",
+        started_at: "2026-12-01T08:00:00Z",
+        last_seen_at: "2026-12-02T09:00:00Z",
+        place: "Mumbai, India",
+        current: false,
+      },
+    ]),
+    endSession: vi.fn(async () => undefined),
+    signOutEverywhere: vi.fn(async () => undefined),
+    memberships: vi.fn(async () => [
+      {
+        scope: "org:acme",
+        kind: "org" as const,
+        org: "acme",
+        app_ns: null,
+        role_name: "admin",
+        label: "Acme",
+      },
+      {
+        scope: "app:acme:gone",
+        kind: "app" as const,
+        org: "acme",
+        app_ns: "gone",
+        role_name: "viewer",
+        label: null,
+      },
+    ]),
+  };
+}
+
+async function show(api: AccountApi, props: object = {}) {
+  render(<AccountScreen api={api} passwordPolicy={POLICY} {...props} />);
+  await waitFor(() =>
+    expect(screen.queryByText("Loading your account…")).toBeNull(),
+  );
+}
+const byId = (id: string) => screen.queryByTestId(id);
+const field = (id: string) => screen.getByTestId(id) as HTMLInputElement;
+async function typeCode(testId: string, code: string) {
+  await userEvent.click(screen.getByTestId(testId).querySelector("input")!);
+  await userEvent.keyboard(code);
+}
+async function confirm() {
+  await userEvent.click(await screen.findByTestId("scope-members-confirm-ok"));
+}
+
+describe("profile", () => {
+  it("shows the email read-only and saves a new name", async () => {
+    const api = fakeApi();
+    await show(api);
+    expect(byId("account-email")?.textContent).toBe("ana@example.test");
+    await userEvent.clear(field("account-name"));
+    await userEvent.type(field("account-name"), "Ana Rao");
+    await userEvent.click(screen.getByTestId("account-name-save"));
+    expect(api.updateName).toHaveBeenCalledWith("Ana Rao");
+    expect(await screen.findByTestId("account-name-done")).toBeTruthy();
+  });
+
+  it("does not offer to save a name over 256 characters", async () => {
+    await show(fakeApi());
+    await userEvent.clear(field("account-name"));
+    await userEvent.click(field("account-name"));
+    await userEvent.paste("x".repeat(257));
+    expect(
+      (screen.getByTestId("account-name-save") as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+});
+
+describe("password", () => {
+  it("shows the rule, names what a new password misses, and blocks the save", async () => {
+    await show(fakeApi());
+    expect(byId("account-password-rule")?.textContent).toContain(
+      "at least 12 characters",
+    );
+    await userEvent.type(field("account-password-new"), "a".repeat(5));
+    expect(byId("account-password-misses")?.textContent).toContain(
+      "an upper-case letter",
+    );
+    expect(
+      (screen.getByTestId("account-password-save") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("sends the current and the new password", async () => {
+    const api = fakeApi();
+    const [current, proposed] = [fakePassword(), fakePassword()];
+    await show(api);
+    await userEvent.type(field("account-password-current"), current);
+    await userEvent.type(field("account-password-new"), proposed);
+    await userEvent.type(field("account-password-repeat"), proposed);
+    await userEvent.click(screen.getByTestId("account-password-save"));
+    expect(api.changePassword).toHaveBeenCalledWith(current, proposed);
+  });
+
+  it("refuses two different new passwords before sending", async () => {
+    const api = fakeApi();
+    await show(api);
+    await userEvent.type(field("account-password-current"), fakePassword());
+    await userEvent.type(field("account-password-new"), fakePassword());
+    await userEvent.type(field("account-password-repeat"), fakePassword());
+    await userEvent.click(screen.getByTestId("account-password-save"));
+    expect(api.changePassword).not.toHaveBeenCalled();
+    expect(byId("account-password-error")?.textContent).toContain(
+      "not the same",
+    );
+  });
+
+  it.each([
+    ["wrong_password", "current password is not correct"],
+    ["invalid_password", "did not accept the new password"],
+  ] as const)(
+    "shows %s as its own sentence and clears every field",
+    async (code, words) => {
+      const api = fakeApi();
+      vi.mocked(api.changePassword).mockRejectedValueOnce(
+        new AccountError(code, 400),
+      );
+      const proposed = fakePassword();
+      await show(api);
+      await userEvent.type(field("account-password-current"), fakePassword());
+      await userEvent.type(field("account-password-new"), proposed);
+      await userEvent.type(field("account-password-repeat"), proposed);
+      await userEvent.click(screen.getByTestId("account-password-save"));
+      expect(
+        (await screen.findByTestId("account-password-error")).textContent,
+      ).toContain(words);
+      for (const id of [
+        "account-password-current",
+        "account-password-new",
+        "account-password-repeat",
+      ])
+        expect(field(id).value, id).toBe("");
+    },
+  );
+});
+
+describe("authenticator (step-up = a sign-in within the hour)", () => {
+  it("adds one after the password re-proof (no current code), then verifies the code", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    const [password, code] = [fakePassword(), fakeOneTimeCode()];
+    await show(api);
+    expect(byId("account-authenticator-begin")?.textContent).toBe(
+      "Add an authenticator",
+    );
+    expect(byId("account-authenticator-current-code")).toBeNull();
+    await userEvent.type(field("account-authenticator-password"), password);
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(api.beginAuthenticator).toHaveBeenCalledWith({ password });
+    expect(await screen.findByTestId("account-authenticator-qr")).toBeTruthy();
+    await typeCode("account-authenticator-code", code);
+    await userEvent.click(screen.getByTestId("account-authenticator-verify"));
+    expect(api.verifyAuthenticator).toHaveBeenCalledWith(code);
+    expect(
+      (await screen.findByTestId("account-authenticator-done")).textContent,
+    ).toContain("email");
+  });
+
+  it("replaces with the password AND the current code, after a confirmation, and offers no removal", async () => {
+    const api = fakeApi();
+    const [password, code] = [fakePassword(), fakeOneTimeCode()];
+    await show(api);
+    await userEvent.type(field("account-authenticator-password"), password);
+    await typeCode("account-authenticator-current-code", code);
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(api.beginAuthenticator).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.beginAuthenticator).toHaveBeenCalledWith({ password, code });
+    expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+  });
+
+  it("shows reauth (an old sign-in) as its own sentence", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
+      new AccountError("reauth", 403),
+    );
+    await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("Sign in again");
+  });
+
+  it("shows a wrong password as its own sentence and clears the typed password", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
+      new AccountError("wrong_password", 400),
+    );
+    await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("current password is not correct");
+    expect(field("account-authenticator-password").value).toBe("");
+  });
+
+  async function reachSetup(api: AccountApi) {
+    await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    await screen.findByTestId("account-authenticator-qr");
+  }
+
+  it("lets the person type a wrong code again (code_mismatch)", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.verifyAuthenticator).mockRejectedValueOnce(
+      new AccountError("code_mismatch", 400),
+    );
+    await reachSetup(api);
+    await typeCode("account-authenticator-code", fakeOneTimeCode());
+    await userEvent.click(screen.getByTestId("account-authenticator-verify"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("code is not correct");
+    expect(byId("account-authenticator-qr")).not.toBeNull();
+  });
+
+  it("ends the set-up on any other refusal: the secret leaves the page", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.verifyAuthenticator).mockRejectedValueOnce(
+      new AccountError("not_supported", 409),
+    );
+    await reachSetup(api);
+    await typeCode("account-authenticator-code", fakeOneTimeCode());
+    await userEvent.click(screen.getByTestId("account-authenticator-verify"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("sign-in provider manages this");
+    expect(byId("account-authenticator-qr")).toBeNull();
+  });
+
+  it("cancels a set-up", async () => {
+    await reachSetup(fakeApi({ ...PROFILE, has_authenticator: false }));
+    await userEvent.click(screen.getByTestId("account-authenticator-cancel"));
+    expect(byId("account-authenticator-qr")).toBeNull();
+    expect(byId("account-authenticator-begin")).not.toBeNull();
+  });
+});
+
+describe("sessions and memberships", () => {
+  it("lists the sessions, marks this one, and ends another after a confirmation", async () => {
+    const api = fakeApi();
+    await show(api);
+    await screen.findByTestId("account-session-s2");
+    expect(byId("account-session-s1")?.textContent).toContain("This session");
+    expect(byId("account-session-s1-end")).toBeNull();
+    await userEvent.click(screen.getByTestId("account-session-s2-end"));
+    expect(api.endSession).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.endSession).toHaveBeenCalledWith("s2");
+  });
+
+  it("keeps Sign out everywhere and the rest of the screen when the session list is not served", async () => {
+    const api = fakeApi();
+    vi.mocked(api.sessions).mockRejectedValueOnce(
+      new AccountError("unexpected", 404, "HTTP 404"),
+    );
+    await show(api);
+    expect(
+      (await screen.findByTestId("account-sessions-unavailable")).textContent,
+    ).toContain("not available");
+    expect(byId("account-email")).not.toBeNull();
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    await confirm();
+    expect(api.signOutEverywhere).toHaveBeenCalled();
+  });
+
+  it("shows a refused sign-out (reauth) as its own sentence", async () => {
+    const api = fakeApi();
+    vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
+      new AccountError("reauth", 403),
+    );
+    await show(api);
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    await confirm();
+    expect(
+      (await screen.findByTestId("account-sessions-error")).textContent,
+    ).toContain("Sign in again");
+  });
+
+  it("names each membership, says when the cockpit lists no name, and opens one through the host", async () => {
+    const onOpen = vi.fn();
+    await show(fakeApi(), { onOpenMembership: onOpen });
+    expect(
+      (await screen.findByTestId("account-membership-org:acme")).textContent,
+    ).toContain("Acme");
+    expect(byId("account-membership-app:acme:gone")?.textContent).toContain(
+      "app:acme:gone (name not listed)",
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Open" })[0]);
+    expect(onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "org:acme" }),
+    );
+  });
+});
+
+describe("explicit states", () => {
+  it("shows a failed profile load as its own state", async () => {
+    await show(fakeApi(new AccountError("person_session_required", 401)));
+    expect(byId("account-error")?.textContent).toContain("Sign in again");
+  });
+
+  it("asks for no sessions or memberships when the host leaves them out", async () => {
+    const api = fakeApi();
+    await show(api, { parts: { sessions: false, memberships: false } });
+    expect(api.sessions).not.toHaveBeenCalled();
+    expect(api.memberships).not.toHaveBeenCalled();
+    expect(byId("account-sign-out-everywhere")).toBeNull();
+  });
+
+  it("never says the internal word on the screen", async () => {
+    await show(fakeApi());
+    expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
+  });
+});

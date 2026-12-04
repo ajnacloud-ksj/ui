@@ -25,10 +25,10 @@ import {
   FieldLabel,
 } from "@/components/field";
 import { Input } from "@/components/input";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/input-otp";
 import { PasswordInput } from "@/components/password-input";
-import { QrCode } from "@/components/qr-code";
 
+import { AuthenticatorQr, CodeField } from "../shared/authenticator-parts";
+import { passwordRuleText } from "../shared/password-rule";
 import { type AuthConfig, httpStepsClient } from "./http";
 import {
   createSignIn,
@@ -134,42 +134,8 @@ function defaultMachine(
   });
 }
 
-function policyText(p: AuthConfig["passwordPolicy"]): string {
-  if (p === null) return "Use a password that meets your organisation's rules.";
-  const parts = [`at least ${p.minLength} characters`];
-  if (p.requireUpper) parts.push("an upper-case letter");
-  if (p.requireLower) parts.push("a lower-case letter");
-  if (p.requireDigit) parts.push("a number");
-  if (p.requireSymbol) parts.push("a symbol");
-  return `Use ${parts.join(", ")}.`;
-}
-
 function field(form: HTMLFormElement, name: string): string {
   return String(new FormData(form).get(name) ?? "");
-}
-
-function Code({ id, label }: { id: string; label: string }) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <InputOTP
-        id={id}
-        name="code"
-        length={6}
-        data-testid="signin-totp"
-        autoComplete="one-time-code"
-      >
-        <InputOTPGroup>
-          <InputOTPSlot aria-label="Digit 1" />
-          <InputOTPSlot aria-label="Digit 2" />
-          <InputOTPSlot aria-label="Digit 3" />
-          <InputOTPSlot aria-label="Digit 4" />
-          <InputOTPSlot aria-label="Digit 5" />
-          <InputOTPSlot aria-label="Digit 6" />
-        </InputOTPGroup>
-      </InputOTP>
-    </Field>
-  );
 }
 
 export function SignInPage({
@@ -347,7 +313,8 @@ export function SignInPage({
     title = "Enter your code";
     submitLabel = "Continue";
     body = (
-      <Code
+      <CodeField
+        data-testid="signin-totp"
         id={`${id}-code`}
         label="The 6-digit code from your authenticator app"
       />
@@ -362,7 +329,11 @@ export function SignInPage({
           your email. Enter it here to set up the app. The code works for 10
           minutes, in this window only.
         </p>
-        <Code id={`${id}-code`} label="The 6-digit code from the email" />
+        <CodeField
+          data-testid="signin-totp"
+          id={`${id}-code`}
+          label="The 6-digit code from the email"
+        />
       </>
     );
   } else if (state.step === "mfa_setup") {
@@ -374,26 +345,14 @@ export function SignInPage({
           Scan this code with an authenticator app, then enter the 6-digit code
           it shows.
         </p>
-        <div data-testid="signin-mfa-qr" className="flex justify-center">
-          <QrCode.Root value={state.otpauthUri} size="lg">
-            <QrCode.Frame
-              aria-label="Authenticator set-up code"
-              className="bg-white text-black"
-            />
-          </QrCode.Root>
-        </div>
-        <Field>
-          <FieldLabel htmlFor={`${id}-secret`}>
-            Or enter this key by hand
-          </FieldLabel>
-          <code
-            id={`${id}-secret`}
-            className="block break-all rounded-md bg-ajna-muted p-2 text-sm"
-          >
-            {state.secret}
-          </code>
-        </Field>
-        <Code
+        <AuthenticatorQr
+          id={id}
+          otpauthUri={state.otpauthUri}
+          secret={state.secret}
+          data-testid="signin-mfa-qr"
+        />
+        <CodeField
+          data-testid="signin-totp"
           id={`${id}-code`}
           label="The 6-digit code from your authenticator app"
         />
@@ -413,7 +372,11 @@ export function SignInPage({
               If the account exists, we sent a code to its email. Enter it
               below.
             </p>
-            <Code id={`${id}-code`} label="The 6-digit code from the email" />
+            <CodeField
+              data-testid="signin-totp"
+              id={`${id}-code`}
+              label="The 6-digit code from the email"
+            />
           </>
         )}
         <Field>
@@ -428,7 +391,7 @@ export function SignInPage({
             disabled={pending}
           />
           <FieldDescription>
-            {policyText(config.passwordPolicy)}
+            {passwordRuleText(config.passwordPolicy)}
           </FieldDescription>
         </Field>
         <Field>

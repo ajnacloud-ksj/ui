@@ -261,6 +261,10 @@
       "types": "./dist/members.d.ts",
       "import": "./dist/members.js"
     },
+    "./account": {
+      "types": "./dist/account.d.ts",
+      "import": "./dist/account.js"
+    },
     "./primitives": {
       "types": "./dist/primitives.d.ts",
       "import": "./dist/primitives.js"
