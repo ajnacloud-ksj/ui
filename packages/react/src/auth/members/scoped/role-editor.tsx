@@ -133,6 +133,29 @@ export function RoleEditor({
         <legend className="text-sm font-medium">
           Capabilities of this app
         </legend>
+        {caps
+          .filter((cap) => !menu.capabilities.some((m) => m.name === cap))
+          .map((cap) => (
+            <label
+              key={cap}
+              className="flex items-start gap-2 text-sm"
+              data-testid={`role-cap-${cap}`}
+            >
+              <input
+                type="checkbox"
+                checked
+                onChange={() => toggle(cap, false)}
+              />
+              <span>
+                <span className="font-medium">Unknown capability</span>{" "}
+                <code className="text-xs">{cap}</code>
+                <span className="block text-xs text-ajna-destructive-text">
+                  Unknown: this app no longer has this capability. Clear it to
+                  save the role.
+                </span>
+              </span>
+            </label>
+          ))}
         {menu.capabilities.map((c) => {
           const held = can(me, c.name);
           return (
