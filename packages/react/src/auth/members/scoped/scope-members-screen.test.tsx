@@ -1,0 +1,309 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { type ScopeMembersApi, ScopeMembersError } from "./scope-api";
+import type { Me, Membership, RoleDefinition } from "./scope-contract";
+import { ScopeMembersScreen, STEP_UP_TICK_MS } from "./scope-members-screen";
+
+const SCOPE = "org:acme";
+const NOW = 1_800_000_000;
+const role = (name: string, base: RoleDefinition["base"]): RoleDefinition => ({
+  scope: SCOPE,
+  name,
+  base,
+  capabilities: [],
+  version: 1,
+  updated_by: "sub-a",
+  updated_at: "2026-12-04T00:00:00Z",
+});
+const ROLES = [
+  role("viewer", "viewer"),
+  role("member", "member"),
+  role("admin", "admin"),
+  role("owner", "owner"),
+];
+const member = (
+  sub: string,
+  role_name: string,
+  status: Membership["status"] = "active",
+): Membership => ({
+  scope: SCOPE,
+  sub,
+  email: `${sub}@example.test`,
+  role_name,
+  status,
+  granted_by: "sub-a",
+  granted_at: "2026-12-04T00:00:00Z",
+});
+const ALL = [
+  "members.read",
+  "members.invite",
+  "members.role.assign",
+  "members.remove",
+  "members.suspend",
+  "audit.read",
+];
+const ADMIN: Me = {
+  scope: SCOPE,
+  role_name: "admin",
+  capabilities: ALL,
+  step_up_until: NOW + 600,
+};
+
+function fakeApi(
+  me: Me | Error,
+  members: Membership[] = [member("ana", "member")],
+): ScopeMembersApi {
+  return {
+    scopes: vi.fn(),
+    me: vi.fn(async () => {
+      if (me instanceof Error) throw me;
+      return me;
+    }),
+    members: vi.fn(async () => members),
+    roles: vi.fn(async () => ROLES),
+    audit: vi.fn(async () => ({
+      entries: [
+        {
+          at: "2026-12-04T01:00:00Z",
+          actor: "sub-a",
+          action: "member.role.change",
+          scope: SCOPE,
+          target: "ana",
+        },
+      ],
+    })),
+    invite: vi.fn(async () => member("new", "viewer", "invited")),
+    changeRole: vi.fn(async () => member("ana", "admin")),
+    setStatus: vi.fn(async () => member("ana", "member", "suspended")),
+    remove: vi.fn(async () => undefined),
+  };
+}
+
+let clock = NOW;
+const nowSeconds = () => clock;
+afterEach(() => {
+  clock = NOW;
+  vi.useRealTimers();
+});
+
+async function show(api: ScopeMembersApi, scope = SCOPE) {
+  render(
+    <ScopeMembersScreen
+      api={api}
+      scope={scope}
+      label="Acme"
+      nowSeconds={nowSeconds}
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("Loading members…")).toBeNull(),
+  );
+}
+const byId = (id: string) => screen.queryByTestId(id);
+const button = (id: string) => screen.getByTestId(id) as HTMLButtonElement;
+const options = (id: string) =>
+  Array.from((screen.getByTestId(id) as HTMLSelectElement).options)
+    .map((o) => o.value)
+    .filter(Boolean);
+async function confirm() {
+  await userEvent.click(await screen.findByTestId("scope-members-confirm-ok"));
+}
+
+describe("what can() shows", () => {
+  it("lists the members and the audit trail for a person with the capabilities", async () => {
+    await show(fakeApi(ADMIN));
+    expect(screen.getByText("ana@example.test")).toBeTruthy();
+    expect(byId("scope-members-audit")?.textContent).toContain(
+      "member.role.change",
+    );
+  });
+
+  it("shows an explicit no-permission state without members.read, and never asks for the list", async () => {
+    const api = fakeApi({ ...ADMIN, capabilities: [] });
+    await show(api);
+    expect(byId("scope-members-no-permission")).not.toBeNull();
+    expect(api.members).not.toHaveBeenCalled();
+  });
+
+  it("hides each action whose capability is missing", async () => {
+    const api = fakeApi({ ...ADMIN, capabilities: ["members.read"] });
+    await show(api);
+    for (const id of [
+      "scope-members-invite",
+      "scope-member-ana-role",
+      "scope-member-ana-suspend",
+      "scope-member-ana-remove",
+      "scope-members-audit",
+    ])
+      expect(byId(id), id).toBeNull();
+    expect(api.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("invite", () => {
+  it("preselects the least role, offers nothing above the actor's own, and needs an expiry", async () => {
+    await show(fakeApi(ADMIN));
+    await userEvent.click(button("scope-members-invite"));
+    expect(
+      (screen.getByTestId("scope-invite-role") as HTMLSelectElement).value,
+    ).toBe("viewer");
+    expect(options("scope-invite-role")).toEqual(["viewer", "member", "admin"]);
+    expect(
+      (screen.getByTestId("scope-invite-days") as HTMLSelectElement).value,
+    ).toBe("");
+    expect(options("scope-invite-days")).toEqual(
+      Array.from({ length: 14 }, (_, i) => String(i + 1)),
+    );
+    expect(button("scope-invite-submit").disabled).toBe(true);
+  });
+
+  it("confirms, then invites with the chosen role and expiry", async () => {
+    const api = fakeApi(ADMIN);
+    await show(api);
+    await userEvent.click(button("scope-members-invite"));
+    await userEvent.type(
+      screen.getByTestId("scope-invite-email"),
+      "new@example.test",
+    );
+    await userEvent.selectOptions(screen.getByTestId("scope-invite-days"), "7");
+    await userEvent.click(button("scope-invite-submit"));
+    expect(api.invite).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.invite).toHaveBeenCalledWith(SCOPE, {
+      email: "new@example.test",
+      role_name: "viewer",
+      expires_in_days: 7,
+    });
+  });
+});
+
+describe("a member's role, status and removal", () => {
+  it("offers only roles up to the actor's own and confirms the change", async () => {
+    const api = fakeApi(ADMIN);
+    await show(api);
+    expect(options("scope-member-ana-role")).toEqual([
+      "viewer",
+      "member",
+      "admin",
+    ]);
+    await userEvent.selectOptions(
+      screen.getByTestId("scope-member-ana-role"),
+      "admin",
+    );
+    expect(api.changeRole).not.toHaveBeenCalled();
+    await confirm();
+    expect(api.changeRole).toHaveBeenCalledWith(SCOPE, "ana", "admin");
+  });
+
+  it("confirms a suspend and a removal", async () => {
+    const api = fakeApi(ADMIN);
+    await show(api);
+    await userEvent.click(button("scope-member-ana-suspend"));
+    await confirm();
+    expect(api.setStatus).toHaveBeenCalledWith(SCOPE, "ana", "suspended");
+    await userEvent.click(await screen.findByTestId("scope-member-ana-remove"));
+    await confirm();
+    expect(api.remove).toHaveBeenCalledWith(SCOPE, "ana");
+  });
+
+  it("offers resume for a suspended member", async () => {
+    await show(fakeApi(ADMIN, [member("bo", "viewer", "suspended")]));
+    expect(byId("scope-member-bo-resume")).not.toBeNull();
+    expect(byId("scope-member-bo-suspend")).toBeNull();
+  });
+
+  it("shows the server's refusal of a change as its own notice", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.remove).mockRejectedValueOnce(
+      new ScopeMembersError("last_owner", 409),
+    );
+    await show(api);
+    await userEvent.click(button("scope-member-ana-remove"));
+    await confirm();
+    expect(
+      (await screen.findByTestId("scope-members-notice")).textContent,
+    ).toContain("last owner");
+  });
+});
+
+describe("explicit states, never a fallback", () => {
+  it("names a member whose role the scope does not define, and offers no action on them", async () => {
+    await show(
+      fakeApi(ADMIN, [member("ana", "member"), member("zed", "super_admin")]),
+    );
+    expect(byId("scope-members-contract-problems")?.textContent).toContain(
+      "super_admin",
+    );
+    expect(byId("scope-member-zed-role")).toBeNull();
+    expect(byId("scope-member-zed-remove")).toBeNull();
+  });
+
+  it("offers no change when the actor's own role is not defined here", async () => {
+    await show(fakeApi({ ...ADMIN, role_name: "ghost" }));
+    expect(byId("scope-members-actor-role-unknown")).not.toBeNull();
+    expect(button("scope-members-invite").disabled).toBe(true);
+    expect(byId("scope-member-ana-remove")).toBeNull();
+  });
+
+  it("shows the refusal of the scope's answer as its own state", async () => {
+    await show(fakeApi(new ScopeMembersError("forbidden", 403)));
+    expect(byId("scope-members-error")?.textContent).toContain(
+      "You do not have the permission",
+    );
+  });
+
+  it("refuses a malformed scope and asks the API nothing", async () => {
+    const api = fakeApi(ADMIN);
+    await show(api, "tenant:acme");
+    expect(byId("scope-members-error")?.textContent).toContain(
+      "is not a scope",
+    );
+    expect(api.me).not.toHaveBeenCalled();
+  });
+
+  it("disables every admin action once the step-up window is over", async () => {
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
+    expect(byId("scope-members-reauth")).not.toBeNull();
+    for (const id of [
+      "scope-members-invite",
+      "scope-member-ana-suspend",
+      "scope-member-ana-remove",
+      "scope-member-ana-role",
+    ])
+      expect(button(id).disabled, id).toBe(true);
+  });
+
+  it("disables them when the window ends on its own: a timer, and on focus", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW + 10 }));
+    expect(button("scope-member-ana-remove").disabled).toBe(false);
+    clock = NOW + 11;
+    await act(async () => {
+      vi.advanceTimersByTime(STEP_UP_TICK_MS);
+    });
+    expect(byId("scope-members-reauth")).not.toBeNull();
+    expect(button("scope-member-ana-remove").disabled).toBe(true);
+  });
+
+  it("re-checks the window when the window gets focus", async () => {
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW + 10 }));
+    clock = NOW + 11;
+    await act(async () => {
+      fireEvent.focus(window);
+    });
+    expect(button("scope-member-ana-suspend").disabled).toBe(true);
+  });
+});
+
+it("never says the internal word on the screen", async () => {
+  await show(fakeApi(ADMIN));
+  expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
+});
