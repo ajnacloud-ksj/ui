@@ -32,9 +32,9 @@ import { DataTable, useDataTable } from "@ajnacloud/ui/data-table";
 
 - `useDataTable(options)` builds the table. It takes `columns`, `data`, `getRowId`, `processing`, and the TanStack Table state options you control (`state`, `onSortingChange`, `onPaginationChange`, `onRowSelectionChange`, `onGlobalFilterChange`, `onColumnVisibilityChange`, `enableColumnResizing`).
 - `DataTable` renders that table with [Table](/docs/components/table): sortable and resizable headers, sticky header and columns, selected rows, and loading and empty rows. `aria-label` is required.
-- `DataTablePagination` is [Pagination](/docs/components/pagination) bound to the table's page and row count.
+- `DataTablePagination` is [Pagination](/docs/components/pagination) bound to the table's page and row count. `hideWhenSinglePage` renders nothing while one page holds every row.
 - `DataTableColumnToggle` is a menu that shows or hides each column that can be hidden.
-- `selectionColumn(rowLabel)` adds a checkbox column. `rowLabel` names each row for screen readers.
+- `selectionColumn(rowLabel, { scope })` adds a checkbox column. `rowLabel` names each row for screen readers. `scope` says what the header checkbox selects: `"page"` (the rows on the current page) or `"all"` (every filtered row on every page). `"all"` needs `processing: "client"`, because a server-mode table holds one page only.
 - `createDataTableColumnHelper<Row>()` gives typed `accessor` and `display` columns, and `DataTableColumnDef` types a column you write by hand.
 
 ### Required inputs
@@ -71,10 +71,11 @@ Pass the server's page as `data` and its total as `rowCount`. When sorting or th
 
 ### Rows
 
-`onRowClick(row)` makes each row focusable and opens it with a click, Enter, or Space. `getRowClassName(row)` adds classes per row. `emptyState` replaces "No results." when there are no rows.
+`onRowClick(row)` makes each row focusable and opens it with a click, Enter, or Space. A clickable row must have a name: pass `getRowLabel(row)` with it, for example `` (row) => `Open ${row.original.name}` ``. Without it, Data Table throws. A clickable row shows a focus ring. `getRowClassName(row)` adds classes per row. `emptyState` replaces "No results." when there are no rows.
 
 ## Accessibility
 
 - Give every table a name with `aria-label`.
 - Sortable headers set `aria-sort`, and each resize handle is named after its column.
-- `selectionColumn` labels each checkbox with `rowLabel(row)`, and the header checkbox selects the current page.
+- `selectionColumn` labels each checkbox with `rowLabel(row)`. The header checkbox is named "Select all rows on this page" or "Select all rows", by its scope.
+- A clickable row is named by `getRowLabel(row)` and shows a focus ring.

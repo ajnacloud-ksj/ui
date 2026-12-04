@@ -15,6 +15,8 @@ export interface DataTablePaginationProps<TData extends RowData> extends Omit<
   "page" | "pageSize" | "totalCount" | "onPaginationChange"
 > {
   table: DataTableInstance<TData>;
+  /** Renders nothing while one page holds every row. */
+  hideWhenSinglePage?: boolean;
 }
 
 /**
@@ -23,9 +25,11 @@ export interface DataTablePaginationProps<TData extends RowData> extends Omit<
  */
 export function DataTablePagination<TData extends RowData>({
   table,
+  hideWhenSinglePage = false,
   ...props
 }: DataTablePaginationProps<TData>) {
   const { pageIndex, pageSize } = table.state.pagination;
+  if (hideWhenSinglePage && table.getPageCount() <= 1) return null;
   return (
     <Pagination
       {...props}
@@ -75,14 +79,30 @@ export function DataTableColumnToggle<TData extends RowData>({
   );
 }
 
+export interface SelectionColumnOptions {
+  /**
+   * What the header checkbox selects: `"page"`, the rows on the current page; `"all"`, every
+   * filtered row on every page. `"all"` needs processing `"client"`: a server-mode table
+   * holds one page only.
+   */
+  scope: "page" | "all";
+}
+
 /**
- * The row-selection column: a select-all checkbox in the header (the current page) and one
- * per row. `rowLabel` names each row for screen readers. Each checkbox subscribes to the
+ * The row-selection column: a select-all checkbox in the header (its `scope`) and one per
+ * row. `rowLabel` names each row for screen readers. Each checkbox subscribes to the
  * selection itself, so a memoized cell (React Compiler) still updates.
  */
 export function selectionColumn<TData extends RowData>(
   rowLabel: (row: TData) => string,
+  options: SelectionColumnOptions,
 ): DataTableColumnDef<TData> {
+  const scope = options?.scope;
+  if (scope !== "page" && scope !== "all") {
+    throw new TypeError(
+      'selectionColumn: options.scope must be "page" or "all".',
+    );
+  }
   return {
     id: "select",
     enableSorting: false,
@@ -90,24 +110,45 @@ export function selectionColumn<TData extends RowData>(
     enableResizing: false,
     size: 40,
     meta: { label: "Select" },
-    header: ({ table }) => (
-      <Subscribe source={table.atoms.rowSelection}>
-        {() => (
-          <Checkbox
-            aria-label="Select all rows on this page"
-            checked={table.getIsAllPageRowsSelected()}
-            indeterminate={
-              table.getIsSomePageRowsSelected() &&
-              !table.getIsAllPageRowsSelected()
-            }
-            onCheckedChange={(checked) =>
-              table.toggleAllPageRowsSelected(checked)
-            }
-            onClick={(event) => event.stopPropagation()}
-          />
-        )}
-      </Subscribe>
-    ),
+    header: ({ table }) => {
+      if (scope === "all" && table.options.manualPagination) {
+        throw new TypeError(
+          'selectionColumn: scope "all" needs processing "client" (a server-mode table holds one page only).',
+        );
+      }
+      return (
+        <Subscribe source={table.atoms.rowSelection}>
+          {() =>
+            scope === "all" ? (
+              <Checkbox
+                aria-label="Select all rows"
+                checked={table.getIsAllRowsSelected()}
+                indeterminate={
+                  table.getIsSomeRowsSelected() && !table.getIsAllRowsSelected()
+                }
+                onCheckedChange={(checked) =>
+                  table.toggleAllRowsSelected(checked)
+                }
+                onClick={(event) => event.stopPropagation()}
+              />
+            ) : (
+              <Checkbox
+                aria-label="Select all rows on this page"
+                checked={table.getIsAllPageRowsSelected()}
+                indeterminate={
+                  table.getIsSomePageRowsSelected() &&
+                  !table.getIsAllPageRowsSelected()
+                }
+                onCheckedChange={(checked) =>
+                  table.toggleAllPageRowsSelected(checked)
+                }
+                onClick={(event) => event.stopPropagation()}
+              />
+            )
+          }
+        </Subscribe>
+      );
+    },
     cell: ({ row }) => (
       <Subscribe
         source={row.table.atoms.rowSelection}

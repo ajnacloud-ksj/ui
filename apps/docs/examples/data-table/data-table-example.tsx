@@ -31,7 +31,7 @@ const PROJECTS: Project[] = [
 
 const column = createDataTableColumnHelper<Project>();
 const COLUMNS = column.columns([
-  selectionColumn<Project>((project) => project.name),
+  selectionColumn<Project>((project) => project.name, { scope: "page" }),
   column.accessor("name", { header: "Project", meta: { label: "Project" } }),
   column.accessor("owner", { header: "Owner", meta: { label: "Owner" } }),
   column.accessor("members", {
