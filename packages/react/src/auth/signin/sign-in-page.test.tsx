@@ -289,10 +289,22 @@ describe("not a member of this org", () => {
         },
       ],
     });
-    expect(screen.getByText(/You are not a member of Acme/)).toBeTruthy();
+    expect(screen.getByTestId("signin-not-member").textContent).toContain(
+      "This account has no active access to Acme",
+    );
     expect(
       screen.getByRole("link", { name: "Beta" }).getAttribute("href"),
     ).toBe("https://beta.example.test/");
+  });
+
+  it("says what to do, for a person with no other org (also a suspended one), and shows no form", () => {
+    renderPage({ step: "not_member", orgs: [] });
+    const text = screen.getByTestId("signin-not-member").textContent ?? "";
+    expect(text).toContain(
+      "Ask an admin of Acme to invite you, or to restore your access.",
+    );
+    expect(screen.queryByRole("link", { name: /Beta/ })).toBeNull();
+    expect(screen.queryByTestId("signin-password")).toBeNull();
   });
 });
 

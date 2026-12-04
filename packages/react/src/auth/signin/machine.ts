@@ -41,9 +41,7 @@ export const STEP_ERROR_CODES = [
   "mfa_reset_required",
   "request_expired",
   "invalid_request",
-  "MEMBERSHIP_SUSPENDED",
   "not_org_member",
-  "forbidden",
   "admin_mfa_contact_admin",
   "reload",
   "unavailable",
@@ -111,9 +109,6 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
   "session_expired",
   "mfa_reset_required",
   "request_expired",
-  "MEMBERSHIP_SUSPENDED",
-  // a host's account refusal without its own code (the SDK's _refusal default)
-  "forbidden",
   // an admin with no authenticator and no verified email (R1): only an administrator can help
   "admin_mfa_contact_admin",
 ]);
