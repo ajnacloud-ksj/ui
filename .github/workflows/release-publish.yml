@@ -6,6 +6,8 @@
 # - A push to main publishes when packages/react's version is not on npm yet (job `decide`).
 # - One build, one tarball: attested (build provenance), attached to a GitHub release v<version>
 #   (the private CodeArtifact publisher verifies the attestation), then published to npm.
+# - Once the release exists it is the ONE artifact: a later run publishes ITS .tgz (sha512 + attestation
+#   checked) and never packs again; a rerun of a version already on npm fails (cut the next version).
 # - Pull requests run the same build and `npm publish --dry-run` in a READ-ONLY job (no id-token). Keep this file's NAME: it is the Trusted Publisher's identity on npmjs.com.
 name: release-publish
 
@@ -88,11 +90,16 @@ jobs:
           fetch-depth: 0
       - id: v
         name: Is this version new on npm?
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           name="$(node -p "require('./$PKG_DIR/package.json').name")"
           ver="$(node -p "require('./$PKG_DIR/package.json').version")"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           if npm view "$name@$ver" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
+              echo "::error::$name@$ver is already on npm: a rerun never republishes. Cut the next version."; exit 1
+            fi
             echo "npm: $name@$ver is already published: nothing to release"
             echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -120,16 +127,46 @@ jobs:
           node-version: 22.14.0
       - run: npm install -g npm@11.21.3 && npm --version
 
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm codegen:check
-      - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm test
-      - run: pnpm test:package
+      # Read at RUNTIME, not from the decide job: a rerun of this job reuses decide's old outputs.
+      - name: Does the GitHub release already exist? (then it is the one artifact)
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.decide.outputs.version }}
+        run: |
+          if gh release view "v$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "released=true" >> "$GITHUB_OUTPUT"; echo "v$VER exists: publish its own tarball, never pack again"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"; echo "v$VER is new: build, pack, attest, release"
+          fi
+
+      - name: pnpm install --frozen-lockfile
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm install --frozen-lockfile
+      - name: pnpm codegen:check
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm codegen:check
+      - name: pnpm build
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm build
+      - name: pnpm typecheck
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm typecheck
+      - name: pnpm lint
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm lint
+      - name: pnpm format:check
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm format:check
+      - name: pnpm test
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm test
+      - name: pnpm test:package
+        if: steps.rel.outputs.released != 'true'
+        run: pnpm test:package
 
       - name: Pack once
+        if: steps.rel.outputs.released != 'true'
         id: pack
         run: |
           cd "$PKG_DIR"
@@ -144,6 +181,7 @@ jobs:
           echo "git sha: $GITHUB_SHA"
 
       - name: Scan the packed package (internal identifiers + secrets)
+        if: steps.rel.outputs.released != 'true'
         env:
           TGZ: ${{ steps.pack.outputs.tgz }}
           GITLEAKS_VERSION: 8.21.2
@@ -157,6 +195,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks" dir "$RUNNER_TEMP/unpacked" --no-banner --redact --exit-code 1
 
       - name: Attest the tarball's build provenance
+        if: steps.rel.outputs.released != 'true'
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -167,6 +206,7 @@ jobs:
       # `gh attestation verify --bundle` proves THIS workflow on main built it (no GitHub login needed).
       # The .sha512 only guards the download.
       - name: GitHub release with the tarball (the private registry's input)
+        if: steps.rel.outputs.released != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TGZ: ${{ steps.pack.outputs.tgz }}
@@ -183,6 +223,29 @@ jobs:
           gh release create "v$VER" "$TGZ" "$sum" "$sig" --target "$GITHUB_SHA" --prerelease \
             --title "@ajnacloud/ui $VER" --notes "Built, scanned and attested by release-publish.yml at $GITHUB_SHA."
 
+      - name: The existing release's own tarball (checked; never packed again)
+        id: fetch
+        if: steps.rel.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.decide.outputs.version }}
+        run: |
+          d="$RUNNER_TEMP/release"; mkdir -p "$d"; tgz="$d/ajnacloud-ui-$VER.tgz"
+          gh release download "v$VER" --repo "$GITHUB_REPOSITORY" --dir "$d" \
+            --pattern "ajnacloud-ui-$VER.tgz" --pattern "ajnacloud-ui-$VER.tgz.sha512" \
+            --pattern "ajnacloud-ui-$VER.tgz.sigstore.json"
+          want="$(cat "$tgz.sha512")"
+          have="sha512-$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
+          [ "$want" = "$have" ] || { echo "::error::the release's .tgz does not match its .sha512"; exit 1; }
+          gh attestation verify "$tgz" --bundle "$tgz.sigstore.json" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-publish.yml" --source-ref refs/heads/main
+          echo "verified: the release's own tarball ($have)"
+          {
+            echo "tgz=$tgz"
+            echo "name=$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).name")"
+            echo "version=$VER"
+          } >> "$GITHUB_OUTPUT"
+
       - name: The OIDC token request is available (yes/no only)
         run: |
           if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
@@ -193,10 +256,13 @@ jobs:
 
       - name: Publish to npm (trusted publishing, no token)
         env:
-          TGZ: ${{ steps.pack.outputs.tgz }}
-          NAME: ${{ steps.pack.outputs.name }}
-          VER: ${{ steps.pack.outputs.version }}
+          TGZ: ${{ steps.pack.outputs.tgz || steps.fetch.outputs.tgz }}
+          NAME: ${{ steps.pack.outputs.name || steps.fetch.outputs.name }}
+          VER: ${{ steps.pack.outputs.version || steps.fetch.outputs.version }}
         run: |
           if npm view "$NAME@$VER" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
+              echo "::error::$NAME@$VER is already on npm: a rerun never republishes. Cut the next version."; exit 1
+            fi
             echo "npm: $NAME@$VER already published: skipped"; exit 0; fi
           npm publish "$TGZ" --access public --registry https://registry.npmjs.org
