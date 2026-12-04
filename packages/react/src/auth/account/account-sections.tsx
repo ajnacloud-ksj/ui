@@ -12,7 +12,11 @@ import {
   passwordRuleText,
 } from "../shared/password-rule";
 import type { PasswordPolicy } from "../signin/http";
-import { type AccountApi, accountErrorMessage } from "./account-api";
+import {
+  type AccountApi,
+  AccountError,
+  accountErrorMessage,
+} from "./account-api";
 import type { AuthenticatorSetup, Profile } from "./account-contract";
 
 /** Runs one change, and gives back the sentence for its failure (or null). */
@@ -123,17 +127,17 @@ export function PasswordSection({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (value(form, "proposed") !== value(form, "repeat"))
+    const current = value(form, "current");
+    const next = value(form, "proposed");
+    const repeat = value(form, "repeat");
+    // The typed passwords never stay on the page after an attempt, whatever its outcome.
+    form.reset();
+    setProposed("");
+    if (next !== repeat)
       return setError("The two new passwords are not the same.");
-    const failure = await attempt(() =>
-      api.changePassword(value(form, "current"), value(form, "proposed")),
-    );
+    const failure = await attempt(() => api.changePassword(current, next));
     setError(failure);
     setDone(failure ? null : "Your password is changed.");
-    if (!failure) {
-      form.reset();
-      setProposed("");
-    }
   }
   return (
     <section aria-label="Password" className="space-y-3">
@@ -216,6 +220,7 @@ export function AuthenticatorSection({
         ? { current_code: value(form, "current_code") }
         : {}),
     };
+    form.reset();
     try {
       setSetup(await api.beginAuthenticator(proof));
       setError(null);
@@ -223,18 +228,27 @@ export function AuthenticatorSection({
       setError(accountErrorMessage(failure));
     }
   }
+  /** Back to the step-up: the set-up (and its secret) leaves the page. */
+  const restart = () => setSetup(null);
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const code = value(event.currentTarget, "code");
-    const failure = await attempt(() => api.verifyAuthenticator(code));
-    setError(failure);
-    if (!failure) {
-      setSetup(null);
-      setDone(
-        "Your authenticator is set. We sent you an email about this change.",
-      );
-      onChanged();
+    try {
+      await api.verifyAuthenticator(code);
+    } catch (failure) {
+      setError(accountErrorMessage(failure));
+      // A wrong code can be typed again; any other refusal ends this set-up.
+      const retry =
+        failure instanceof AccountError && failure.code === "invalid_code";
+      if (!retry) restart();
+      return;
     }
+    setError(null);
+    restart();
+    setDone(
+      "Your authenticator is set. We sent you an email about this change.",
+    );
+    onChanged();
   }
   return (
     <section aria-label="Authenticator" className="space-y-3">
@@ -282,9 +296,21 @@ export function AuthenticatorSection({
             label="The 6-digit code from your authenticator app"
             data-testid="account-authenticator-code"
           />
-          <Button type="submit" data-testid="account-authenticator-verify">
-            Turn on
-          </Button>
+          <div className="flex gap-2">
+            <Button type="submit" data-testid="account-authenticator-verify">
+              Turn on
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setError(null);
+                restart();
+              }}
+              data-testid="account-authenticator-cancel"
+            >
+              Cancel
+            </Button>
+          </div>
         </form>
       )}
       <Outcome error={error} done={done} id="account-authenticator" />
