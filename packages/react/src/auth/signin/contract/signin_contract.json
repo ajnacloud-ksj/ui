@@ -124,10 +124,5 @@
    "password_policy": null
   }
  },
- "host_refusal_codes": [
-  "MEMBERSHIP_SUSPENDED",
-  "forbidden",
-  "not_org_member"
- ],
  "version": 1
 }

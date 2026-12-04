@@ -15,10 +15,7 @@ import { type ConfigPins, httpStepsClient, parseAuthConfig } from "./http";
 import { STEP_ERROR_CODES } from "./machine";
 
 const KNOWN: ReadonlySet<string> = new Set(STEP_ERROR_CODES);
-const CODES: readonly string[] = [
-  ...contract.answer_codes,
-  ...contract.host_refusal_codes,
-];
+const CODES: readonly string[] = contract.answer_codes;
 
 async function pageCode(code: string, status: number): Promise<string> {
   const fetchImpl = vi.fn(

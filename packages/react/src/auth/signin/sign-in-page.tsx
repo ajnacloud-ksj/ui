@@ -79,10 +79,7 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   login_id_invalid: "Enter your email or your Login ID.",
   login_id_needs_org:
     "Open your organisation's address to sign in with a Login ID.",
-  MEMBERSHIP_SUSPENDED:
-    "Your access to this organisation is suspended. Contact your administrator.",
   not_org_member: "You are not a member of this organisation.",
-  forbidden: "You cannot sign in here. Ask your administrator for access.",
   admin_mfa_contact_admin:
     "Your account needs an authenticator app. Ask your administrator to set it up.",
   invalid_request: "Sign-in could not be completed. Start again.",
@@ -449,9 +446,9 @@ export function SignInPage({
     title = "No access here";
     body = (
       <div className="space-y-3 text-sm">
-        <p>
-          You are not a member of {brand.displayName}. Ask an admin of{" "}
-          {brand.displayName} to invite you.
+        <p data-testid="signin-not-member">
+          This account has no active access to {brand.displayName}. Ask an admin
+          of {brand.displayName} to invite you, or to restore your access.
         </p>
         {state.orgs.length > 0 && (
           <>

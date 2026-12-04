@@ -290,22 +290,20 @@ describe("the backend's refusals", () => {
     expect(r).toEqual({ state: { step }, error: code });
   });
 
-  it.each([
-    "session_expired",
-    "mfa_reset_required",
-    "MEMBERSHIP_SUSPENDED",
-    "forbidden",
-  ])("%s ends the flow: back to the password", async (code) => {
-    const steps = new FakeSteps()
-      .on("password", ok({ step: "totp" }))
-      .on("totp", no(403, code));
-    const m = machine(steps);
-    await m.submitPassword("ann@acme.test", PASSWORD);
-    expect(await m.submitTotp(CODE)).toEqual({
-      state: { step: "password" },
-      error: code,
-    });
-  });
+  it.each(["session_expired", "mfa_reset_required"])(
+    "%s ends the flow: back to the password",
+    async (code) => {
+      const steps = new FakeSteps()
+        .on("password", ok({ step: "totp" }))
+        .on("totp", no(403, code));
+      const m = machine(steps);
+      await m.submitPassword("ann@acme.test", PASSWORD);
+      expect(await m.submitTotp(CODE)).toEqual({
+        state: { step: "password" },
+        error: code,
+      });
+    },
+  );
 
   it("a wrong code stays on the code step", async () => {
     const steps = new FakeSteps()
@@ -405,9 +403,7 @@ describe("the answer codes the page knows", () => {
       "mfa_reset_required",
       "request_expired",
       "invalid_request",
-      "MEMBERSHIP_SUSPENDED",
       "not_org_member",
-      "forbidden",
       "admin_mfa_contact_admin",
       "reload",
       "unavailable",
