@@ -234,6 +234,47 @@ describe("compose a role", () => {
     ).toContain("Someone else changed this");
   });
 
+  it("after a version conflict, the next save sends the fresh version and succeeds", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.putRole).mockRejectedValueOnce(
+      new ScopeMembersError("version_conflict", 409),
+    );
+    vi.mocked(api.roles)
+      .mockResolvedValueOnce(ROLES)
+      .mockResolvedValue([
+        ...ROLES.slice(0, 4),
+        role("picker", "member", ["app.picking.write"], 4),
+      ]);
+    await show(api);
+    await userEvent.click(button("role-picker-edit"));
+    await userEvent.click(button("role-editor-save"));
+    await confirm();
+    await screen.findByTestId("role-builder-notice");
+    await userEvent.click(button("role-editor-save"));
+    await confirm();
+    expect(
+      vi.mocked(api.putRole).mock.calls.map((c) => c[2].expected_version),
+    ).toEqual([3, 4]);
+    await waitFor(() => expect(byId("role-editor")).toBeNull());
+  });
+
+  it("shows a stored capability the menu no longer has as one the person can only clear", async () => {
+    const api = fakeApi(ADMIN, [
+      ...ROLES,
+      role("old", "member", ["app.picking.write", "app.gone.write"], 2),
+    ]);
+    await show(api);
+    expect(byId("role-old")?.textContent).toContain("app.gone.write (unknown");
+    await userEvent.click(button("role-old-edit"));
+    expect(byId("role-editor-problems")?.textContent).toContain(
+      "app.gone.write",
+    );
+    expect(button("role-editor-save").disabled).toBe(true);
+    await userEvent.click(checkbox("app.gone.write"));
+    expect(byId("role-cap-app.gone.write")).toBeNull();
+    expect(button("role-editor-save").disabled).toBe(false);
+  });
+
   it("disables every change once the step-up window is over", async () => {
     await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
     expect(byId("role-builder-reauth")).not.toBeNull();

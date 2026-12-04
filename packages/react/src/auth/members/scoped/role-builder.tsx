@@ -103,7 +103,16 @@ export function RoleBuilder({
   const reload = useCallback(() => {
     if (!appNs) return;
     loadRoles(api, scope, appNs).then(
-      (data) => setLoad({ scope, state: "ready", data }),
+      (data) => {
+        setLoad({ scope, state: "ready", data });
+        // A role being changed follows the fresh list, so its next save sends the CURRENT
+        // version (after a version_conflict too); a role that is gone closes the editor.
+        setEditing((open) =>
+          open === null || open === "new"
+            ? open
+            : (data.roles.find((r) => r.name === open.name) ?? null),
+        );
+      },
       (error: unknown) => setLoad({ scope, state: "failed", error }),
     );
   }, [api, scope, appNs]);
@@ -229,11 +238,14 @@ export function RoleBuilder({
                   {base
                     ? ""
                     : r.capabilities
-                        .map(
-                          (c) =>
-                            menu.capabilities.find((m) => m.name === c)
-                              ?.label ?? c,
-                        )
+                        .map((c) => {
+                          const known = menu.capabilities.find(
+                            (m) => m.name === c,
+                          );
+                          return known
+                            ? known.label
+                            : `${c} (unknown: not in this app's menu)`;
+                        })
                         .join(", ")}
                 </Table.Cell>
                 <Table.Cell>{base ? "" : r.version}</Table.Cell>
