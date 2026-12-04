@@ -129,6 +129,26 @@ describe("password", () => {
     expect(api.changePassword).toHaveBeenCalledWith(current, proposed);
   });
 
+  it("clears every password field after a refused change", async () => {
+    const api = fakeApi();
+    vi.mocked(api.changePassword).mockRejectedValueOnce(
+      new AccountError("password_reused", 400),
+    );
+    const proposed = fakePassword();
+    await show(api);
+    await userEvent.type(field("account-password-current"), fakePassword());
+    await userEvent.type(field("account-password-new"), proposed);
+    await userEvent.type(field("account-password-repeat"), proposed);
+    await userEvent.click(screen.getByTestId("account-password-save"));
+    await screen.findByTestId("account-password-error");
+    for (const id of [
+      "account-password-current",
+      "account-password-new",
+      "account-password-repeat",
+    ])
+      expect(field(id).value, id).toBe("");
+  });
+
   it("refuses two different new passwords before sending", async () => {
     const api = fakeApi();
     await show(api);
@@ -188,6 +208,68 @@ describe("authenticator", () => {
       "Add an authenticator",
     );
     expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+  });
+
+  async function reachSetup(api: AccountApi) {
+    await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await typeCode("account-authenticator-current-code", fakeOneTimeCode());
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    await screen.findByTestId("account-authenticator-qr");
+  }
+
+  it("lets the person type a wrong code again", async () => {
+    const api = fakeApi();
+    vi.mocked(api.verifyAuthenticator).mockRejectedValueOnce(
+      new AccountError("invalid_code", 400),
+    );
+    await reachSetup(api);
+    await typeCode("account-authenticator-code", fakeOneTimeCode());
+    await userEvent.click(screen.getByTestId("account-authenticator-verify"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("code is not correct");
+    expect(byId("account-authenticator-qr")).not.toBeNull();
+  });
+
+  it("returns to the step-up when the set-up expired: the secret leaves the page", async () => {
+    const api = fakeApi();
+    vi.mocked(api.verifyAuthenticator).mockRejectedValueOnce(
+      new AccountError("setup_expired", 410),
+    );
+    await reachSetup(api);
+    await typeCode("account-authenticator-code", fakeOneTimeCode());
+    await userEvent.click(screen.getByTestId("account-authenticator-verify"));
+    expect(
+      (await screen.findByTestId("account-authenticator-error")).textContent,
+    ).toContain("Start again");
+    expect(byId("account-authenticator-qr")).toBeNull();
+    expect(byId("account-authenticator-begin")).not.toBeNull();
+  });
+
+  it("cancels a set-up back to the step-up", async () => {
+    await reachSetup(fakeApi());
+    await userEvent.click(screen.getByTestId("account-authenticator-cancel"));
+    expect(byId("account-authenticator-qr")).toBeNull();
+    expect(byId("account-authenticator-begin")).not.toBeNull();
+  });
+
+  it("clears the typed password after a refused step-up", async () => {
+    const api = fakeApi();
+    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
+      new AccountError("wrong_password", 400),
+    );
+    await show(api);
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    await screen.findByTestId("account-authenticator-error");
+    expect(field("account-authenticator-password").value).toBe("");
   });
 
   it("shows a refused step-up as its own sentence", async () => {
