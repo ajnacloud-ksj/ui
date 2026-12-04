@@ -134,10 +134,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ needs.decide.outputs.version }}
         run: |
-          if gh release view "v$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # Only a real 404 means "no release": any other error (auth, network, rate limit) stops here,
+          # so an outage can never send a published version down the pack path.
+          if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VER" --jq .tag_name 2>&1)"; then
             echo "released=true" >> "$GITHUB_OUTPUT"; echo "v$VER exists: publish its own tarball, never pack again"
-          else
+          elif printf '%s' "$out" | grep -q "HTTP 404"; then
             echo "released=false" >> "$GITHUB_OUTPUT"; echo "v$VER is new: build, pack, attest, release"
+          else
+            echo "::error::cannot tell whether release v$VER exists: $out"; exit 1
           fi
 
       - name: pnpm install --frozen-lockfile
@@ -237,6 +241,8 @@ jobs:
           want="$(cat "$tgz.sha512")"
           have="sha512-$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
           [ "$want" = "$have" ] || { echo "::error::the release's .tgz does not match its .sha512"; exit 1; }
+          got="$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
+          [ "$got" = "$VER" ] || { echo "::error::the release's .tgz is version $got, not $VER"; exit 1; }
           gh attestation verify "$tgz" --bundle "$tgz.sigstore.json" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-publish.yml" --source-ref refs/heads/main
           echo "verified: the release's own tarball ($have)"
@@ -260,9 +266,8 @@ jobs:
           NAME: ${{ steps.pack.outputs.name || steps.fetch.outputs.name }}
           VER: ${{ steps.pack.outputs.version || steps.fetch.outputs.version }}
         run: |
+          # The decide job only starts this job for a version that is NOT on npm; finding it here means
+          # a rerun or a race, never a normal release: fail, do not skip.
           if npm view "$NAME@$VER" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            if [ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]; then
-              echo "::error::$NAME@$VER is already on npm: a rerun never republishes. Cut the next version."; exit 1
-            fi
-            echo "npm: $NAME@$VER already published: skipped"; exit 0; fi
+            echo "::error::$NAME@$VER is already on npm: never republish. Cut the next version."; exit 1; fi
           npm publish "$TGZ" --access public --registry https://registry.npmjs.org
