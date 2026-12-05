@@ -30,5 +30,9 @@ export type {
   StepsClient,
 } from "./machine";
 export { createSignIn, STEP_ERROR_CODES } from "./machine";
-export type { SignInNotice, SignInPageProps } from "./sign-in-page";
-export { noticeFromReason, SignInPage } from "./sign-in-page";
+export type {
+  SignInNotice,
+  SignInPageProps,
+  SignInRefusal,
+} from "./sign-in-page";
+export { noticeFromReason, refusalFromError, SignInPage } from "./sign-in-page";

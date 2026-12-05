@@ -47,6 +47,40 @@ export interface SignInPageProps {
   request?: string | null;
   /** Why the person is here (spec J2), from `noticeFromReason(?reason=)`. */
   notice?: SignInNotice | null;
+  /**
+   * An app-level refusal at the continue (`?error=`), from `refusalFromError`. The person is
+   * signed in at the door; only the app refused them. The page names it and shows no form.
+   */
+  refusal?: SignInRefusal | null;
+  /** Where the person's apps are (the host's own page), shown with a refusal. */
+  appsHref?: string;
+  /** Where the person's account is (the host's own page), shown with a refusal. */
+  accountHref?: string;
+}
+
+/** The app-level refusals the continue names (`?error=`): the cockpit's codes. */
+export type SignInRefusal = "NOT_A_MEMBER" | "MEMBERSHIP_SUSPENDED";
+
+const REFUSALS: Readonly<
+  Record<SignInRefusal, { title: string; text: (org: string) => string }>
+> = {
+  NOT_A_MEMBER: {
+    title: "No access to this app",
+    text: (org) =>
+      `You do not have access to this app in ${org}. Ask an admin of ${org} to give you access.`,
+  },
+  MEMBERSHIP_SUSPENDED: {
+    title: "Your access is suspended",
+    text: (org) =>
+      `Your access to this app in ${org} is suspended. Ask an admin of ${org} to resume it.`,
+  },
+};
+
+/** The refusal for an `?error=` value: an exact literal match only, never text from the URL. */
+export function refusalFromError(
+  raw: string | null | undefined,
+): SignInRefusal | null {
+  return raw === "NOT_A_MEMBER" || raw === "MEMBERSHIP_SUSPENDED" ? raw : null;
 }
 
 export type SignInNotice = "idle" | "signed_out";
@@ -144,6 +178,9 @@ export function SignInPage({
   machine: given,
   notice = null,
   request = null,
+  refusal = null,
+  appsHref,
+  accountHref,
 }: SignInPageProps) {
   const id = useId();
   const machine = useMemo(
@@ -440,7 +477,36 @@ export function SignInPage({
     title = "Signing you in…";
   }
 
-  const showForm = state.step !== "not_member" && state.step !== "done";
+  if (refusal) {
+    const said = REFUSALS[refusal];
+    title = said.title;
+    body = (
+      <div
+        className="space-y-4 text-sm"
+        data-testid="signin-refusal"
+        data-code={refusal}
+      >
+        <p>{said.text(brand.displayName)}</p>
+        {(appsHref || accountHref) && (
+          <div className="flex flex-wrap gap-2">
+            {appsHref && (
+              <a className="underline" href={appsHref}>
+                Your apps
+              </a>
+            )}
+            {accountHref && (
+              <a className="underline" href={accountHref}>
+                My account
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const showForm =
+    !refusal && state.step !== "not_member" && state.step !== "done";
   const showBack = state.step !== "password" || askingForgot;
 
   return (
