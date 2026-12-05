@@ -29,6 +29,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/input-otp";
 import { PasswordInput } from "@/components/password-input";
 import { QrCode } from "@/components/qr-code";
 
+import type { ContinueError } from "./continue-error";
 import { type AuthConfig, httpStepsClient } from "./http";
 import {
   createSignIn,
@@ -47,6 +48,8 @@ export interface SignInPageProps {
   request?: string | null;
   /** Why the person is here (spec J2), from `noticeFromReason(?reason=)`. */
   notice?: SignInNotice | null;
+  /** The authorize continue's refusal, from `takeContinueError()` (`?error=`), shown at once. */
+  continueError?: ContinueError | null;
 }
 
 export type SignInNotice = "idle" | "signed_out";
@@ -63,7 +66,23 @@ export function noticeFromReason(
   return reason === "idle" || reason === "signed_out" ? reason : null;
 }
 
-type FormErrorCode = FlowErrorCode | "empty" | "passwords_differ";
+type FormErrorCode =
+  | FlowErrorCode
+  | "empty"
+  | "passwords_differ"
+  | "access_denied"
+  | "request_invalid"
+  | "continue_failed";
+
+/** The page's named state for the authorize continue's refusal (`?error=`, continue-error.ts). */
+const CONTINUE_STATES: Readonly<Record<ContinueError, FormErrorCode>> = {
+  MEMBERSHIP_SUSPENDED: "MEMBERSHIP_SUSPENDED",
+  NOT_A_MEMBER: "NOT_A_MEMBER",
+  request_expired: "request_expired",
+  access_denied: "access_denied",
+  request_invalid: "request_invalid",
+  unknown: "continue_failed",
+};
 
 const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   invalid_credentials:
@@ -82,6 +101,12 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   MEMBERSHIP_SUSPENDED:
     "Your access to this organisation is suspended. Contact your administrator.",
   not_org_member: "You are not a member of this organisation.",
+  NOT_A_MEMBER:
+    "You don't have access to this app in this organisation. Ask your organisation admin.",
+  access_denied:
+    "You cannot open this app. Ask your organisation admin for access.",
+  request_invalid: "This sign-in link is not valid. Start again from the app.",
+  continue_failed: "Sign-in could not be completed. Start again from the app.",
   forbidden: "You cannot sign in here. Ask your administrator for access.",
   admin_mfa_contact_admin:
     "Your account needs an authenticator app. Ask your administrator to set it up.",
@@ -94,6 +119,11 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
   empty: "Enter your email or your Login ID, and your password.",
   passwords_differ: "The two passwords are not the same.",
 };
+
+/** The named state's text for the authorize continue's refusal (one table: the page's own). */
+export function continueMessage(error: ContinueError): string {
+  return MESSAGES[CONTINUE_STATES[error]];
+}
 
 interface CollectorWindow {
   AmazonCognitoAdvancedSecurityData?: {
@@ -178,6 +208,7 @@ export function SignInPage({
   machine: given,
   notice = null,
   request = null,
+  continueError = null,
 }: SignInPageProps) {
   const id = useId();
   const machine = useMemo(
@@ -185,7 +216,9 @@ export function SignInPage({
     [given, config, request],
   );
   const [state, setState] = useState<SignInState>(machine.state);
-  const [error, setError] = useState<FormErrorCode | undefined>();
+  const [error, setError] = useState<FormErrorCode | undefined>(
+    continueError === null ? undefined : CONTINUE_STATES[continueError],
+  );
   const [pending, setPending] = useState(false);
   const doneSent = useRef(false);
   const shown = useRef(machine);

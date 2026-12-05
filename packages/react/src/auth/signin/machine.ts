@@ -43,6 +43,7 @@ export const STEP_ERROR_CODES = [
   "invalid_request",
   "MEMBERSHIP_SUSPENDED",
   "not_org_member",
+  "NOT_A_MEMBER",
   "forbidden",
   "admin_mfa_contact_admin",
   "reload",
@@ -112,6 +113,8 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
   "mfa_reset_required",
   "request_expired",
   "MEMBERSHIP_SUSPENDED",
+  // no ACTIVE record in the app (removed or never added: the continue's refusal)
+  "NOT_A_MEMBER",
   // a host's account refusal without its own code (the SDK's _refusal default)
   "forbidden",
   // an admin with no authenticator and no verified email (R1): only an administrator can help

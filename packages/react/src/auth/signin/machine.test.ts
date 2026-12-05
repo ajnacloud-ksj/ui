@@ -407,6 +407,7 @@ describe("the answer codes the page knows", () => {
       "invalid_request",
       "MEMBERSHIP_SUSPENDED",
       "not_org_member",
+      "NOT_A_MEMBER",
       "forbidden",
       "admin_mfa_contact_admin",
       "reload",

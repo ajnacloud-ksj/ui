@@ -540,3 +540,58 @@ describe("the provider risk script", () => {
     }
   });
 });
+
+describe("the authorize continue's refusal (?error=, pm_e2e 3.6/3.7)", () => {
+  function renderWithError(
+    continueError: Parameters<typeof SignInPage>[0]["continueError"],
+  ) {
+    const fake = fakeMachine();
+    render(
+      <SignInPage
+        config={CONFIG}
+        machine={fake.machine}
+        onDone={vi.fn()}
+        continueError={continueError}
+      />,
+    );
+  }
+
+  it.each([
+    [
+      "MEMBERSHIP_SUSPENDED",
+      "Your access to this organisation is suspended. Contact your administrator.",
+    ],
+    [
+      "NOT_A_MEMBER",
+      "You don't have access to this app in this organisation. Ask your organisation admin.",
+    ],
+    [
+      "request_expired",
+      "This sign-in request has expired. Go back to the app and start again.",
+    ],
+    [
+      "access_denied",
+      "You cannot open this app. Ask your organisation admin for access.",
+    ],
+    [
+      "request_invalid",
+      "This sign-in link is not valid. Start again from the app.",
+    ],
+  ] as const)("shows %s as its named state", (code, text) => {
+    renderWithError(code);
+    expect(screen.getByTestId("signin-error").textContent).toBe(text);
+  });
+
+  it("shows an unknown value as the generic state, never the value", () => {
+    renderWithError("unknown");
+    const shown = screen.getByTestId("signin-error").textContent ?? "";
+    expect(shown).toBe(
+      "Sign-in could not be completed. Start again from the app.",
+    );
+  });
+
+  it("shows nothing without an error", () => {
+    renderWithError(null);
+    expect(screen.queryByTestId("signin-error")).toBeNull();
+  });
+});
