@@ -161,7 +161,7 @@ Use `page` and `pageSize` to select the displayed records, and pass the filtered
 
 For server pagination, use the same state in your request or query key, pass the server's total as `totalCount`, and render the returned rows directly. Do not slice a server-paginated response a second time.
 
-For an existing TanStack Table instance, map `table.getState().pagination.pageIndex + 1` to `page` and pass its `pageSize`. In the change callback, call `table.setPagination({ pageIndex: next.page - 1, pageSize: next.pageSize })` once. Use `table.getRowCount()` as `totalCount` when that count is known. For unknown totals, omit `totalCount` and supply the API's next-page signal instead. Ajna has no TanStack dependency or automatic table-context lookup.
+For a table, use `DataTablePagination` from [Data Table](/docs/components/data-table): it binds Pagination to the table's page, page size, and row count. For unknown totals, omit `totalCount` and supply the API's next-page signal instead.
 
 ### Translate labels
 
