@@ -69,9 +69,16 @@ try {
     );
   }
 
-  // The platform sign-in code (src/auth): three subpaths, nothing test-only, and the root entry
+  // The platform sign-in code (src/auth): its own subpaths, nothing test-only, and the root entry
   // never reaches it or its optional peers, so an app that does not sign in carries none of it.
-  for (const subpath of ["./signin", "./session", "./members"]) {
+  for (const subpath of [
+    "./signin",
+    "./session",
+    "./members",
+    "./account",
+    "./org-settings",
+    "./people",
+  ]) {
     assert(manifest.exports[subpath], `missing export ${subpath}`);
   }
   // No identity-provider SDK at all: the sign-in page talks only to its own backend.
@@ -123,7 +130,7 @@ try {
   await walk("index.js");
   for (const file of reachable) {
     assert(
-      !/^(signin|session|members)\.js$/.test(file),
+      !/^(signin|session|members|account|org-settings|people)\.js$/.test(file),
       `the root entry reaches ${file}`,
     );
     const text = await readFile(join(installed, "dist", file), "utf8");

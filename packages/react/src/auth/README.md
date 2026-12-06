@@ -6,11 +6,13 @@ The Ajna platform sign-in, the app session and the Members block. They ship insi
 - no design component imports from this folder (`auth-boundary.test.ts` fails otherwise);
 - the three subpath exports are the only public surface: nothing here is in the root `@ajnacloud/ui` entry.
 
-| Import                  | Who uses it                                                  | What it is                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `@ajnacloud/ui/signin`  | the platform sign-in hosts only (the portal and the cockpit) | the sign-in screens, on the host's own steps routes (`POST /v1/auth/signin/*`); no identity-provider code                    |
-| `@ajnacloud/ui/session` | every app UI                                                 | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
-| `@ajnacloud/ui/members` | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
+| Import                       | Who uses it                                                  | What it is                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `@ajnacloud/ui/signin`       | the platform sign-in hosts only (the portal and the cockpit) | the sign-in screens, on the host's own steps routes (`POST /v1/auth/signin/*`); no identity-provider code                    |
+| `@ajnacloud/ui/session`      | every app UI                                                 | the app's session: boot from the cookie session, the axios interceptor, refresh, sign-out, the idle timeout, the route guard |
+| `@ajnacloud/ui/members`      | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
+| `@ajnacloud/ui/account`      | the portal, the cockpit and the apps                         | `AccountScreen` and `accountApi()` for the person's own `/v1/me…` routes                                                     |
+| `@ajnacloud/ui/org-settings` | the portal                                                   | `OrgSettingsScreen` and `orgSettingsApi()` for an org's `/v1/scopes/{scope}/settings`                                        |
 
 **Optional peer:** `axios` (only the `./session` interceptor). The package has no identity-provider SDK: `./signin` talks only to the host's own backend.
 
@@ -64,9 +66,98 @@ The session throws if it is used before this call (a wiring fault, never a silen
 
 Disable and enable follow `member_actions` from `GET /v1/users/me/capabilities` (SDK 4.10.0): `"h3"` uses suspend/restore, `"legacy"` uses lock/unlock. `setMemberAccess()` is the one place that chooses the verb. A missing or unknown value disables both actions with a message; it is never guessed. The legacy branch goes when every stack runs the cockpit membership adapter (`LEGACY_REMOVAL_CONDITION`).
 
+### The scope screen: `ScopedMembers`
+
+`ScopedMembers` is ONE Members screen for any scope: the platform, an org, or one app in an org (contract §14 and §14a). The cockpit, the portal and the apps only place it:
+
+```tsx
+import { ScopedMembers, scopeMembersApi } from "@ajnacloud/ui/members";
+
+const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
+
+<ScopedMembers
+  api={api}
+  place={{ kind: "app", org: "acme", app: "pharma-qr" }}
+/>;
+```
+
+- `env` is required (`"dev"` or `"prod"`, no default): the client sends it as `?env=` on every call, as the cockpit's scope routes require (else 400 `unknown_env`). The host gives its own env: the cockpit's DEV/PROD switch, or the env a portal or app is deployed in. A missing or unknown value stops the client at build time, by name. A host with no other source (an app, the portal) reads its env once with `loadScopeEnv({ apiBase })`, from its own `GET /v1/auth/config` (`env`; a 503 `unknown_env` passes through by name).
+- A person with no record in the scope (`/me` answers 404 `not_member`, for example an operator on an org) sees "You are not a member of …", with no list and no Invite.
+- The host never builds a scope id. The screen reads `GET /v1/scopes?org=<org>`, picks the entry for the place (an app by its name), and passes its `scope` through unchanged. A place the list does not have is an explicit error.
+- `can()` reads only the capability list of `GET /v1/scopes/{scope}/me`. It never tests a role name.
+- An invite offers only roles up to the actor's own, preselects the least one, and needs an expiry of 1 to 14 days (no default).
+- Every change is confirmed first. The confirmation says the change is recorded in the audit trail.
+- Admin changes need a fresh sign-in (`step_up_until`). The screen checks it every `STEP_UP_TICK_MS` and on window focus.
+- An unknown role or status, and every error code, is its own visible state. A code outside the contract is shown by name.
+
+### The role builder: `RoleBuilder`
+
+`RoleBuilder` is the org admin's role builder for ONE app in that org (contract §7a). The host places it with the app's scope entry from `GET /v1/scopes`:
+
+```tsx
+<RoleBuilder api={api} scope={entry.scope} label={entry.label} />
+```
+
+- It lists the base roles (read-only) and the org's own roles for the app, with the labels of their capabilities and their version.
+- A role is a name, one base role up to the composer's own (the least one preselected), and capabilities from the app's generated menu (`GET /v1/apps/{app_ns}/capability-menu`). The app namespace is read from the received scope id.
+- A capability the composer does not hold is shown but cannot be given. Every problem is named before saving.
+- A save is confirmed (the confirmation lists what changes), sends `expected_version` (0 creates), and makes a new version. A `version_conflict` is its own notice.
+- "Versions" lists every version with who, when and what changed.
+- `roles.define` (a step-up capability) shows the change actions. `members.read` alone shows the roles read-only.
+
+`MembersBlock` goes when its hosts move to the scope API.
+
+## `./account`
+
+`env` (`"dev"` or `"prod"`, required, no default) is used only for the cockpit's `GET /v1/scopes?env=` name lookup of the memberships. The person's own `/v1/me…` routes are served by the host of one env and take none.
+
+`AccountScreen` is ONE My account screen for the signed-in person (design: `portal-org-settings-my-account.md` §1, routes: roles doc §14c). The host gives `accountApi({ apiBase, env })` and the `passwordPolicy` of `GET /v1/auth/config`:
+
+- the profile: the email (read-only) and the name;
+- the password: the current and the new password, under the platform rule;
+- the authenticator: add or replace it after a re-proof (the current password, plus the current code when one exists; a replace is confirmed) and within an hour of signing in; there is no removal;
+- the sessions: "Sign out everywhere" always; each recorded sign-in, with "this session", and end one (each is confirmed). The list loads on its own, so a list that is not served never blocks the screen;
+- the memberships: each org and app with its role, named from the cockpit's `GET /v1/scopes` (a scope it does not name says so); `onOpenMembership` lets the host open one.
+
+`parts` leaves parts out (for example, an app shows only the password and the authenticator). Every error code is its own sentence; a code outside the contract is shown by name.
+
+## `./org-settings`
+
+`OrgSettingsScreen` is ONE Org settings screen for an org admin (design: `portal-org-settings-my-account.md` §2, routes: roles doc §14c). The host passes the org's entry from `GET /v1/scopes` and `orgSettingsApi({ apiBase, env })` (`env` required, no default: settings are per env, sent as `?env=`):
+
+- the org name, the primary colour and the logo, each with the source of its value (org value, onboarding value or default); "Use the default" clears the org value;
+- the org door, read-only, with a copy button;
+- the security option "Every member must use an authenticator" (a member without one gets an emailed code at the next sign-in, then adds an authenticator);
+- the audit trail with `audit.read`.
+
+`settings.write` (a step-up capability) shows the changes; `scope.read` alone shows the values read-only. Only the changed values are saved, with `expected_version`, after a confirmation. A logo is uploaded only after the confirmation. A value source outside the contract stops every change, by name.
+
 ## Tests
 
 - `pnpm --filter @ajnacloud/ui test` runs these with the design components' tests.
   - The state machine runs against a scripted fake of the steps routes (`machine.test.ts`); the HTTP client and the config parser are tested against the SDK's answer shapes (`http.test.ts`).
   - `auth-boundary.test.ts` keeps the folder separable.
 - `pnpm test:package` packs `@ajnacloud/ui` and fails if a test file or the session test helper would ship, if any identity-provider SDK is a dependency, or if the root entry reaches this folder.
+
+## `./people`
+
+`PersonPicker` is ONE person picker for every app (roles contracts 7 and 8, design doc §14i). It lists the app's members from the app's own `GET /v1/people` (no roles), shows each person's name, and gives back only the `sub`. The host stores the `sub`, never the name: a name can change, the sub does not.
+
+```tsx
+import { PersonPicker, peopleApi } from "@ajnacloud/ui/people";
+
+const api = peopleApi({ apiBase: "/api", tenant: "acme" });
+
+<PersonPicker
+  api={api}
+  value={assignee}
+  onChange={setAssignee}
+  label="Assigned to"
+  noneLabel="Unassigned"
+/>;
+```
+
+- `tenant` is required (no default): every call sends it as `X-Tenant-ID`, so the list is the app's own scope.
+- The email shows only when the server gives it (a `members.read` holder). An invitee who has not signed in yet (`pending: true`) has the email's local part as the name and the label "invited". The picker shows each row as given and hides none.
+- `noneLabel` adds the "no person" choice (for example "Anyone" for a filter); `onChange` then gives `null`. Without it, a person must be chosen.
+- The loading list, a 503 `people_unavailable` (with Try again), any other refusal, an empty list, and a chosen `sub` that is no longer listed are each their own visible state.

@@ -25,10 +25,10 @@ import {
   FieldLabel,
 } from "@/components/field";
 import { Input } from "@/components/input";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/input-otp";
 import { PasswordInput } from "@/components/password-input";
-import { QrCode } from "@/components/qr-code";
 
+import { AuthenticatorQr, CodeField } from "../shared/authenticator-parts";
+import { passwordRuleText } from "../shared/password-rule";
 import { type AuthConfig, httpStepsClient } from "./http";
 import {
   createSignIn,
@@ -47,6 +47,40 @@ export interface SignInPageProps {
   request?: string | null;
   /** Why the person is here (spec J2), from `noticeFromReason(?reason=)`. */
   notice?: SignInNotice | null;
+  /**
+   * An app-level refusal at the continue (`?error=`), from `refusalFromError`. The person is
+   * signed in at the door; only the app refused them. The page names it and shows no form.
+   */
+  refusal?: SignInRefusal | null;
+  /** Where the person's apps are (the host's own page), shown with a refusal. */
+  appsHref?: string;
+  /** Where the person's account is (the host's own page), shown with a refusal. */
+  accountHref?: string;
+}
+
+/** The app-level refusals the continue names (`?error=`): the cockpit's codes. */
+export type SignInRefusal = "NOT_A_MEMBER" | "MEMBERSHIP_SUSPENDED";
+
+const REFUSALS: Readonly<
+  Record<SignInRefusal, { title: string; text: (org: string) => string }>
+> = {
+  NOT_A_MEMBER: {
+    title: "No access to this app",
+    text: (org) =>
+      `You do not have access to this app in ${org}. Ask an admin of ${org} to give you access.`,
+  },
+  MEMBERSHIP_SUSPENDED: {
+    title: "Your access is suspended",
+    text: (org) =>
+      `Your access to this app in ${org} is suspended. Ask an admin of ${org} to resume it.`,
+  },
+};
+
+/** The refusal for an `?error=` value: an exact literal match only, never text from the URL. */
+export function refusalFromError(
+  raw: string | null | undefined,
+): SignInRefusal | null {
+  return raw === "NOT_A_MEMBER" || raw === "MEMBERSHIP_SUSPENDED" ? raw : null;
 }
 
 export type SignInNotice = "idle" | "signed_out";
@@ -134,42 +168,8 @@ function defaultMachine(
   });
 }
 
-function policyText(p: AuthConfig["passwordPolicy"]): string {
-  if (p === null) return "Use a password that meets your organisation's rules.";
-  const parts = [`at least ${p.minLength} characters`];
-  if (p.requireUpper) parts.push("an upper-case letter");
-  if (p.requireLower) parts.push("a lower-case letter");
-  if (p.requireDigit) parts.push("a number");
-  if (p.requireSymbol) parts.push("a symbol");
-  return `Use ${parts.join(", ")}.`;
-}
-
 function field(form: HTMLFormElement, name: string): string {
   return String(new FormData(form).get(name) ?? "");
-}
-
-function Code({ id, label }: { id: string; label: string }) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <InputOTP
-        id={id}
-        name="code"
-        length={6}
-        data-testid="signin-totp"
-        autoComplete="one-time-code"
-      >
-        <InputOTPGroup>
-          <InputOTPSlot aria-label="Digit 1" />
-          <InputOTPSlot aria-label="Digit 2" />
-          <InputOTPSlot aria-label="Digit 3" />
-          <InputOTPSlot aria-label="Digit 4" />
-          <InputOTPSlot aria-label="Digit 5" />
-          <InputOTPSlot aria-label="Digit 6" />
-        </InputOTPGroup>
-      </InputOTP>
-    </Field>
-  );
 }
 
 export function SignInPage({
@@ -178,6 +178,9 @@ export function SignInPage({
   machine: given,
   notice = null,
   request = null,
+  refusal = null,
+  appsHref,
+  accountHref,
 }: SignInPageProps) {
   const id = useId();
   const machine = useMemo(
@@ -347,7 +350,8 @@ export function SignInPage({
     title = "Enter your code";
     submitLabel = "Continue";
     body = (
-      <Code
+      <CodeField
+        data-testid="signin-totp"
         id={`${id}-code`}
         label="The 6-digit code from your authenticator app"
       />
@@ -362,7 +366,11 @@ export function SignInPage({
           your email. Enter it here to set up the app. The code works for 10
           minutes, in this window only.
         </p>
-        <Code id={`${id}-code`} label="The 6-digit code from the email" />
+        <CodeField
+          data-testid="signin-totp"
+          id={`${id}-code`}
+          label="The 6-digit code from the email"
+        />
       </>
     );
   } else if (state.step === "mfa_setup") {
@@ -374,26 +382,14 @@ export function SignInPage({
           Scan this code with an authenticator app, then enter the 6-digit code
           it shows.
         </p>
-        <div data-testid="signin-mfa-qr" className="flex justify-center">
-          <QrCode.Root value={state.otpauthUri} size="lg">
-            <QrCode.Frame
-              aria-label="Authenticator set-up code"
-              className="bg-white text-black"
-            />
-          </QrCode.Root>
-        </div>
-        <Field>
-          <FieldLabel htmlFor={`${id}-secret`}>
-            Or enter this key by hand
-          </FieldLabel>
-          <code
-            id={`${id}-secret`}
-            className="block break-all rounded-md bg-ajna-muted p-2 text-sm"
-          >
-            {state.secret}
-          </code>
-        </Field>
-        <Code
+        <AuthenticatorQr
+          id={id}
+          otpauthUri={state.otpauthUri}
+          secret={state.secret}
+          data-testid="signin-mfa-qr"
+        />
+        <CodeField
+          data-testid="signin-totp"
           id={`${id}-code`}
           label="The 6-digit code from your authenticator app"
         />
@@ -413,7 +409,11 @@ export function SignInPage({
               If the account exists, we sent a code to its email. Enter it
               below.
             </p>
-            <Code id={`${id}-code`} label="The 6-digit code from the email" />
+            <CodeField
+              data-testid="signin-totp"
+              id={`${id}-code`}
+              label="The 6-digit code from the email"
+            />
           </>
         )}
         <Field>
@@ -428,7 +428,7 @@ export function SignInPage({
             disabled={pending}
           />
           <FieldDescription>
-            {policyText(config.passwordPolicy)}
+            {passwordRuleText(config.passwordPolicy)}
           </FieldDescription>
         </Field>
         <Field>
@@ -477,7 +477,36 @@ export function SignInPage({
     title = "Signing you in…";
   }
 
-  const showForm = state.step !== "not_member" && state.step !== "done";
+  if (refusal) {
+    const said = REFUSALS[refusal];
+    title = said.title;
+    body = (
+      <div
+        className="space-y-4 text-sm"
+        data-testid="signin-refusal"
+        data-code={refusal}
+      >
+        <p>{said.text(brand.displayName)}</p>
+        {(appsHref || accountHref) && (
+          <div className="flex flex-wrap gap-2">
+            {appsHref && (
+              <a className="underline" href={appsHref}>
+                Your apps
+              </a>
+            )}
+            {accountHref && (
+              <a className="underline" href={accountHref}>
+                My account
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const showForm =
+    !refusal && state.step !== "not_member" && state.step !== "done";
   const showBack = state.step !== "password" || askingForgot;
 
   return (

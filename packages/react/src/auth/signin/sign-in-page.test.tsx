@@ -10,7 +10,7 @@ import {
 } from "../testing/fakes";
 import type { AuthConfig } from "./http";
 import type { SignInMachine, SignInState, StepResult } from "./machine";
-import { noticeFromReason, SignInPage } from "./sign-in-page";
+import { noticeFromReason, refusalFromError, SignInPage } from "./sign-in-page";
 
 // Credential-shaped values are generated at run time, never written here (testing/fakes.ts).
 const PASSWORD = fakePassword();
@@ -538,5 +538,90 @@ describe("the provider risk script", () => {
       fetchSpy.mockRestore();
       delete g.AmazonCognitoAdvancedSecurityData;
     }
+  });
+});
+
+// ── an app-level refusal at the continue (?error=, roles E2E rehearsal 3) ─────────────────────
+
+describe("refusalFromError", () => {
+  it("accepts only the named codes, as exact literals", () => {
+    expect(refusalFromError("NOT_A_MEMBER")).toBe("NOT_A_MEMBER");
+    expect(refusalFromError("MEMBERSHIP_SUSPENDED")).toBe(
+      "MEMBERSHIP_SUSPENDED",
+    );
+    for (const raw of [
+      null,
+      undefined,
+      "",
+      "access_denied",
+      "not_a_member",
+      "NOT_A_MEMBER ",
+    ])
+      expect(refusalFromError(raw)).toBeNull();
+  });
+});
+
+describe("SignInPage with a refusal", () => {
+  it("names a suspension, offers the person's apps and account, and shows no form", () => {
+    render(
+      <SignInPage
+        config={CONFIG}
+        onDone={vi.fn()}
+        machine={fakeMachine().machine}
+        refusal="MEMBERSHIP_SUSPENDED"
+        appsHref="/"
+        accountHref="/account"
+      />,
+    );
+    const refusal = screen.getByTestId("signin-refusal");
+    expect(refusal.getAttribute("data-code")).toBe("MEMBERSHIP_SUSPENDED");
+    expect(
+      screen.getByRole("heading", { name: "Your access is suspended" }),
+    ).toBeTruthy();
+    expect(refusal.textContent).toContain(
+      "Your access to this app in Acme is suspended.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Your apps" }).getAttribute("href"),
+    ).toBe("/");
+    expect(
+      screen.getByRole("link", { name: "My account" }).getAttribute("href"),
+    ).toBe("/account");
+    expect(screen.queryByTestId("signin-email")).toBeNull();
+    expect(screen.queryByTestId("signin-submit")).toBeNull();
+  });
+
+  it("names a missing app membership", () => {
+    render(
+      <SignInPage
+        config={CONFIG}
+        onDone={vi.fn()}
+        machine={fakeMachine().machine}
+        refusal="NOT_A_MEMBER"
+      />,
+    );
+    expect(screen.getByTestId("signin-refusal").getAttribute("data-code")).toBe(
+      "NOT_A_MEMBER",
+    );
+    expect(
+      screen.getByRole("heading", { name: "No access to this app" }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("signin-refusal").textContent).toContain(
+      "You do not have access to this app in Acme.",
+    );
+    // Without hrefs from the host, no link is invented.
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("without a refusal, the form shows as before", () => {
+    render(
+      <SignInPage
+        config={CONFIG}
+        onDone={vi.fn()}
+        machine={fakeMachine().machine}
+      />,
+    );
+    expect(screen.queryByTestId("signin-refusal")).toBeNull();
+    expect(screen.getByTestId("signin-email")).toBeTruthy();
   });
 });
