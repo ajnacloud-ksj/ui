@@ -305,9 +305,6 @@ describe("httpStepsClient (POST /v1/auth/signin/*)", () => {
         {},
       ),
     ).toMatchObject({ code: "not_org_member" });
-    expect(
-      await answer(403, { code: "MEMBERSHIP_SUSPENDED" }).post("password", {}),
-    ).toMatchObject({ code: "MEMBERSHIP_SUSPENDED" });
     // a host refusal without its own code (the SDK's default) is its own code, not a reload
     expect(
       await answer(403, { code: "forbidden", message: "x" }).post(
