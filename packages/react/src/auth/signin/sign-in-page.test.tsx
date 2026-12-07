@@ -168,6 +168,44 @@ describe("branding", () => {
   });
 });
 
+describe("the app being signed in to (ajna-cloud-sdk#817)", () => {
+  it("titles the sign-in with the app's name, and the button stays Sign in", () => {
+    renderPage();
+    expect(
+      screen.getByRole("heading", { name: "Sign in to Plant Manager" }),
+    ).toBeTruthy();
+    // A string name matches the whole accessible name ("Sign in", not "Sign in to …").
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  });
+
+  it("without an app the title is just Sign in", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      branding: { ...CONFIG.branding, appDisplayName: null },
+    });
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+  });
+
+  it("shows the app's logo, named by the app, and still the org's name as text", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      branding: {
+        ...CONFIG.branding,
+        logoUrl: "https://static.example.test/org.png",
+        appLogoUrl: "https://static.example.test/plant.png",
+      },
+    });
+    const logo = screen.getByRole("img", { name: "Plant Manager" });
+    expect(logo.getAttribute("src")).toBe(
+      "https://static.example.test/plant.png",
+    );
+    expect(screen.queryByRole("img", { name: "Acme" })).toBeNull();
+    expect(screen.getByTestId("signin-org").textContent).toBe(
+      "Organisation: Acme",
+    );
+  });
+});
+
 describe("platform host (no org)", () => {
   it("names the app being signed into, without the organisation label or a repeat", () => {
     renderPage(undefined, {
