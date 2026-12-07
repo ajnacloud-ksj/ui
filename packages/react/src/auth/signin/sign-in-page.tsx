@@ -125,6 +125,11 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
     "Your authenticator must be set up again. Ask your administrator to reset it.",
   request_expired:
     "This sign-in request has expired. Go back to the app and start again.",
+  request_required: "Start again from the app you want to use.",
+  door_unknown:
+    "This sign-in request cannot be used. Start again from the app you want to use.",
+  flow_mismatch:
+    "This sign-in was started in another tab or for another app. Start again from the app you want to use.",
   empty: "Enter your email or your Login ID, and your password.",
   passwords_differ: "The two passwords are not the same.",
 };

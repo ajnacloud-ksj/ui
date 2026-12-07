@@ -40,6 +40,11 @@ export const STEP_ERROR_CODES = [
   "step_in_progress",
   "mfa_reset_required",
   "request_expired",
+  // The dedicated sign-in host (ajna-cloud-sdk#817): no request, no door for it, or a flow of
+  // another request/door. Each one means "start again from the app".
+  "request_required",
+  "door_unknown",
+  "flow_mismatch",
   "invalid_request",
   "MEMBERSHIP_SUSPENDED",
   "not_org_member",
@@ -111,6 +116,9 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
   "session_expired",
   "mfa_reset_required",
   "request_expired",
+  "request_required",
+  "door_unknown",
+  "flow_mismatch",
   "MEMBERSHIP_SUSPENDED",
   // a host's account refusal without its own code (the SDK's _refusal default)
   "forbidden",
@@ -148,6 +156,12 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
   };
   const stay = (error: FlowErrorCode): StepResult => ({ state, error });
 
+  /** ``body`` plus the pending request, when this page continues one. The dedicated sign-in
+   *  host (ajna-cloud-sdk#817) takes the door from it on EVERY step; other hosts ignore it. */
+  function withRequest(body: Record<string, unknown>): Record<string, unknown> {
+    return request ? { ...body, request } : body;
+  }
+
   function withContext(
     body: Record<string, unknown>,
     who: string | undefined,
@@ -160,7 +174,13 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
     const code = errorCode(reply.code);
     if (code === "not_org_member")
       return set({ step: "not_member", orgs: reply.orgs });
-    if (code === "request_expired") request = null; // the app must start again
+    // The app must start again: this request cannot sign anyone in any more.
+    if (
+      code === "request_expired" ||
+      code === "request_required" ||
+      code === "door_unknown"
+    )
+      request = null;
     if (ENDS_THE_FLOW.has(code)) return set({ step: "password" }, code);
     return stay(code);
   }
@@ -191,7 +211,7 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
     const begun =
       typeof body.secret === "string"
         ? ({ ok: true, body } as const)
-        : await steps.post("mfa-setup/begin", {});
+        : await steps.post("mfa-setup/begin", withRequest({}));
     if (!begun.ok) return refused(begun);
     const secret = begun.body.secret;
     const uri = begun.body.otpauth_uri;
@@ -227,31 +247,43 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       if ("error" in id) return stay(id.error);
       const who = id.username;
       username = who;
-      const body: Record<string, unknown> = { username: who, password };
-      if (request) body.request = request;
+      const body = withRequest({ username: who, password });
       return next(await steps.post("password", withContext(body, who)));
     },
     async submitTotp(code) {
       if (state.step !== "totp") return stay("session_expired");
       if (!SIX_DIGITS.test(code.trim())) return stay("code_mismatch");
       return next(
-        await steps.post("totp", withContext({ code: code.trim() }, username)),
+        await steps.post(
+          "totp",
+          withContext(withRequest({ code: code.trim() }), username),
+        ),
       );
     },
     async submitMfaSetupCode(code) {
       if (state.step !== "mfa_setup") return stay("session_expired");
       if (!SIX_DIGITS.test(code.trim())) return stay("code_mismatch");
-      return next(await steps.post("mfa-setup/verify", { code: code.trim() }));
+      return next(
+        await steps.post(
+          "mfa-setup/verify",
+          withRequest({ code: code.trim() }),
+        ),
+      );
     },
     async submitAdminEmailCode(code) {
       if (state.step !== "admin_email_code") return stay("session_expired");
       if (!SIX_DIGITS.test(code.trim())) return stay("code_mismatch");
-      return next(await steps.post("admin-email", { code: code.trim() }));
+      return next(
+        await steps.post("admin-email", withRequest({ code: code.trim() })),
+      );
     },
     async submitNewPassword(password) {
       if (state.step !== "new_password") return stay("session_expired");
       return next(
-        await steps.post("new-password", withContext({ password }, username)),
+        await steps.post(
+          "new-password",
+          withContext(withRequest({ password }), username),
+        ),
       );
     },
     async startForgot(loginId) {
@@ -260,7 +292,7 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       const who = id.username;
       const reply = await steps.post(
         "forgot",
-        withContext({ username: who }, who),
+        withContext(withRequest({ username: who }), who),
       );
       // The backend answers the same whether the account exists; only a throttle or an
       // outage stops here.
@@ -274,11 +306,11 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       const reply = await steps.post(
         "forgot/confirm",
         withContext(
-          {
+          withRequest({
             username: forgotUsername,
             code: code.trim(),
             password: newPassword,
-          },
+          }),
           forgotUsername,
         ),
       );
