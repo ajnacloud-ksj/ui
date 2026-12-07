@@ -120,6 +120,37 @@ describe("accountApi", () => {
     ]);
   });
 
+  it("names the platform membership without a scope lookup (never an empty org)", async () => {
+    const answers: Record<string, unknown> = {
+      "/v1/me/memberships": {
+        scopes: [
+          {
+            scope: "platform",
+            kind: "platform",
+            org: null,
+            app_ns: null,
+            role_name: "owner",
+          },
+        ],
+      },
+    };
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+      async (url) =>
+        new Response(JSON.stringify(answers[url] ?? { error: "no" }), {
+          status: answers[url] ? 200 : 422,
+        }),
+    );
+    const list = await accountApi({
+      env: "dev",
+      apiBase: "",
+      fetch,
+    }).memberships();
+    expect(list.map((m) => m.label)).toEqual(["Platform"]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/me/memberships",
+    ]);
+  });
+
   it("refuses to build without a known env, by name", () => {
     expect(() =>
       accountApi({ env: undefined as unknown as "dev", apiBase: "" }),
