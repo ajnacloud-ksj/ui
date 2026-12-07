@@ -16,8 +16,8 @@ export interface ScopedMembersProps {
 
 /** The answer for one org (or the platform, `org` undefined); another org means loading. */
 type ScopesLoad =
-  | { org: string | undefined; state: "failed"; error: unknown }
-  | { org: string | undefined; state: "ready"; scopes: ScopeEntry[] };
+  | { org: string; state: "failed"; error: unknown }
+  | { org: string; state: "ready"; scopes: ScopeEntry[] };
 
 function describe(place: ScopePlace): string {
   if (place.kind === "platform") return "the platform";
@@ -29,8 +29,33 @@ function describe(place: ScopePlace): string {
  * What a host places: it reads the scopes the person can open, picks the one for this place,
  * and opens its Members screen. A place the list does not have is an explicit state.
  */
+/** The platform's scope: the contract's fixed id. The cockpit lists scopes only per org
+ *  (`GET /v1/scopes?org=`), so the platform is never looked up (never an empty org). */
+const PLATFORM_ENTRY: ScopeEntry = {
+  scope: "platform",
+  kind: "platform",
+  label: "Platform",
+};
+
 export function ScopedMembers({ api, place, nowSeconds }: ScopedMembersProps) {
-  const org = place.kind === "platform" ? undefined : place.org;
+  if (place.kind === "platform")
+    return (
+      <ScopeMembersScreen
+        api={api}
+        scope={PLATFORM_ENTRY.scope}
+        label={PLATFORM_ENTRY.label}
+        nowSeconds={nowSeconds}
+      />
+    );
+  return <OrgScopedMembers api={api} place={place} nowSeconds={nowSeconds} />;
+}
+
+function OrgScopedMembers({
+  api,
+  place,
+  nowSeconds,
+}: ScopedMembersProps & { place: Exclude<ScopePlace, { kind: "platform" }> }) {
+  const org = place.org;
   const [load, setLoad] = useState<ScopesLoad | null>(null);
   useEffect(() => {
     let live = true;
