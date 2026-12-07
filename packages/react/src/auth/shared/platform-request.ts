@@ -19,8 +19,18 @@ export interface PlatformClientOptions {
   csrf?: () => string | null;
 }
 
-/** The codes the client itself raises: no answer, no CSRF value, or an off-contract answer. */
-export type ClientCode = "network" | "csrf_missing" | "unexpected";
+/**
+ * The codes the client itself raises: no answer, no CSRF value, a call with no credential at all
+ * (SDK 4.10.0: 401 `SIGN_IN_REQUIRED`), or an off-contract answer.
+ */
+export type ClientCode =
+  "network" | "csrf_missing" | "sign_in_required" | "unexpected";
+
+/** The server code for a call that carries no credential (exact literal, on a 401 only). */
+export const SIGN_IN_REQUIRED = "SIGN_IN_REQUIRED";
+
+/** The sentence for `sign_in_required`, the same in every platform screen. */
+export const SIGN_IN_ENDED_MESSAGE = "Your sign-in has ended. Sign in again.";
 
 /** Builds the caller's own error type from a code, the HTTP status and the raw server code. */
 export type ErrorFactory<E extends Error> = (
@@ -53,6 +63,8 @@ async function errorFrom<E extends Error>(
       ? (body as Record<string, unknown>)
       : {};
   const code = detail.code;
+  if (response.status === 401 && code === SIGN_IN_REQUIRED)
+    return make("sign_in_required", response.status, null, detail);
   if (typeof code === "string" && known.has(code))
     return make(code, response.status, null, detail);
   return make(

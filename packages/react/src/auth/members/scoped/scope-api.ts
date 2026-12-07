@@ -7,6 +7,7 @@ import {
   type PlatformClientOptions,
   type PlatformFetch,
   platformSend,
+  SIGN_IN_ENDED_MESSAGE,
 } from "../../shared/platform-request";
 import type { CapabilityMenu, RoleInput } from "./role-contract";
 import {
@@ -47,9 +48,14 @@ export class ScopeMembersError extends Error {
 
 /** Codes the client itself raises: no answer, no CSRF value to send, or an off-contract answer. */
 export type ScopeClientCode =
-  ScopeErrorCode | "network" | "csrf_missing" | "unexpected";
+  | ScopeErrorCode
+  | "network"
+  | "csrf_missing"
+  | "sign_in_required"
+  | "unexpected";
 
 const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
+  sign_in_required: SIGN_IN_ENDED_MESSAGE,
   reauth:
     "Sign in again to change members: admin changes need a sign-in from the last hour.",
   forbidden: "You do not have the permission to do this here.",

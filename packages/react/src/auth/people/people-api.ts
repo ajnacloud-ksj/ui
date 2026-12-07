@@ -8,6 +8,7 @@ import {
   type PlatformClientOptions,
   type PlatformFetch,
   platformSend,
+  SIGN_IN_ENDED_MESSAGE,
 } from "../shared/platform-request";
 import {
   PEOPLE_ERROR_CODES,
@@ -40,6 +41,7 @@ export class PeopleError extends Error {
 }
 
 const MESSAGES: Record<PeopleClientCode, string> = {
+  sign_in_required: SIGN_IN_ENDED_MESSAGE,
   people_unavailable:
     "The list of people is not available now. Try again later.",
   forbidden: "You do not have the permission to see the people here.",
