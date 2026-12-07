@@ -4,7 +4,7 @@ The Ajna platform sign-in, the app session and the Members block. They ship insi
 
 - this folder imports only its own files, `@/components/*` (the public design components) and the packages listed below;
 - no design component imports from this folder (`auth-boundary.test.ts` fails otherwise);
-- the three subpath exports are the only public surface: nothing here is in the root `@ajnacloud/ui` entry.
+- the subpath exports in the table below are the only public surface: nothing here is in the root `@ajnacloud/ui` entry.
 
 | Import                       | Who uses it                                                  | What it is                                                                                                                   |
 | ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -13,6 +13,7 @@ The Ajna platform sign-in, the app session and the Members block. They ship insi
 | `@ajnacloud/ui/members`      | an app's own user-management screen                          | `MembersBlock` and `membersApi()` for the app's `/v1/users` routes                                                           |
 | `@ajnacloud/ui/account`      | the portal, the cockpit and the apps                         | `AccountScreen` and `accountApi()` for the person's own `/v1/me…` routes                                                     |
 | `@ajnacloud/ui/org-settings` | the portal                                                   | `OrgSettingsScreen` and `orgSettingsApi()` for an org's `/v1/scopes/{scope}/settings`                                        |
+| `@ajnacloud/ui/capabilities` | every app UI                                                 | `hasCapability()` and `forbiddenMessage()`: "may this person do X" and the sentence for a 403 `forbidden`                    |
 
 **Optional peer:** `axios` (only the `./session` interceptor). The package has no identity-provider SDK: `./signin` talks only to the host's own backend.
 
@@ -161,3 +162,19 @@ const api = peopleApi({ apiBase: "/api", tenant: "acme" });
 - The email shows only when the server gives it (a `members.read` holder). An invitee who has not signed in yet (`pending: true`) has the email's local part as the name and the label "invited". The picker shows each row as given and hides none.
 - `noneLabel` adds the "no person" choice (for example "Anyone" for a filter); `onChange` then gives `null`. Without it, a person must be chosen.
 - The loading list, a 503 `people_unavailable` (with Try again), any other refusal, an empty list, and a chosen `sub` that is no longer listed are each their own visible state.
+
+## `./capabilities`
+
+One copy of the capability helpers for every app (ui#51). Access comes from the capabilities of the person's membership record (`GET /v1/auth/me` → `capabilities`), never from a role name.
+
+```ts
+import { forbiddenMessage, hasCapability } from "@ajnacloud/ui/capabilities";
+
+hasCapability(session.capabilities, "app.items.write"); // false for an absent set
+forbiddenMessage(refusal.capability, { "app.items.write": "changing items" });
+// "You don't have access to changing items. Ask an admin of your organisation if you need it."
+```
+
+- `hasCapability(capabilities, capability)`: an absent or non-array set holds nothing (no fallback).
+- `forbiddenMessage(capability, appSubjects?)` takes any value from the server. A non-string or unknown name gives "this action"; server text is never shown. Prototype keys never match.
+- `PLATFORM_CAPABILITY_SUBJECTS` gives the wording for the platform capabilities (`scope.read`, `data.write`, `data.export`, `data.import`, `audit.read`, `settings.write`, `members.read`, `scope.delete`). It wins over `appSubjects`, so every app uses the same words. The app's `appSubjects` names only its own `app.*` capabilities.

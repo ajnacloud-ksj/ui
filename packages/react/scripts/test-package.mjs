@@ -78,6 +78,7 @@ try {
     "./account",
     "./org-settings",
     "./people",
+    "./capabilities",
   ]) {
     assert(manifest.exports[subpath], `missing export ${subpath}`);
   }
