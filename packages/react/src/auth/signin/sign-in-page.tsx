@@ -357,7 +357,9 @@ export function SignInPage({
       />
     );
   } else if (state.step === "admin_email_code") {
-    title = "Set up two-step sign-in";
+    // Its own title (ui#50): this code comes from the email. The next
+    // step (mfa_setup) adds the authenticator app.
+    title = "Check your email";
     submitLabel = "Continue";
     body = (
       <>
