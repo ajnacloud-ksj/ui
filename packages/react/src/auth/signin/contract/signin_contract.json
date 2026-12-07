@@ -5,6 +5,8 @@
   "code_expired",
   "code_mismatch",
   "csrf_failed",
+  "door_unknown",
+  "flow_mismatch",
   "invalid_credentials",
   "invalid_request",
   "mfa_reset_required",
@@ -12,6 +14,7 @@
   "password_policy",
   "rate_limited",
   "request_expired",
+  "request_required",
   "session_expired",
   "step_in_progress",
   "token_invalid",
@@ -27,6 +30,7 @@
    },
    "bundle_version": "2026.11.26-1",
    "collector": null,
+   "env": "dev",
    "flows": {
     "federation": [],
     "forgot_password": true,
@@ -55,6 +59,7 @@
    },
    "bundle_version": "2026.11.26-1",
    "collector": null,
+   "env": "dev",
    "flows": {
     "federation": [],
     "forgot_password": true,
@@ -87,6 +92,7 @@
    },
    "bundle_version": "2026.11.26-1",
    "collector": null,
+   "env": "dev",
    "flows": {
     "federation": [],
     "forgot_password": true,
@@ -115,6 +121,7 @@
    },
    "bundle_version": "2026.11.26-1",
    "collector": null,
+   "env": "dev",
    "flows": {
     "federation": [],
     "forgot_password": true,
@@ -124,10 +131,9 @@
    "password_policy": null
   }
  },
- "host_refusal_codes": [
+ "continue_refusal_codes": [
   "MEMBERSHIP_SUSPENDED",
-  "forbidden",
-  "not_org_member"
+  "NOT_A_MEMBER"
  ],
  "version": 1
 }

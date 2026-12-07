@@ -88,6 +88,29 @@ describe("parseAuthConfig (A1, provider-neutral)", () => {
     ).toBeNull();
   });
 
+  it("keeps the app's logo only from a pinned https host (ajna-cloud-sdk#817)", () => {
+    const app = (logo: unknown) =>
+      withBranding({
+        app: {
+          name: "plant-manager",
+          display_name: "Plant Manager",
+          logo_url: logo,
+        },
+      });
+    expect(
+      parseAuthConfig(app("https://static.example.test/apps/plant.png"), PINS)
+        .branding.appLogoUrl,
+    ).toBe("https://static.example.test/apps/plant.png");
+    expect(parseAuthConfig(app(null), PINS).branding.appLogoUrl).toBeNull();
+    expect(parseAuthConfig(GOOD, PINS).branding.appLogoUrl).toBeNull();
+    expect(() =>
+      parseAuthConfig(app("https://evil.example/x.png"), PINS),
+    ).toThrow(ConfigError);
+    expect(() =>
+      parseAuthConfig(app("http://static.example.test/x.png"), PINS),
+    ).toThrow(ConfigError);
+  });
+
   it("accepts a page with no org context (null or missing, review L8)", () => {
     expect(
       parseAuthConfig(withBranding({ org_slug: null }), PINS).orgSlug,

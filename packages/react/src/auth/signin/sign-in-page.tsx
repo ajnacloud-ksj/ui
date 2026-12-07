@@ -125,6 +125,11 @@ const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
     "Your authenticator must be set up again. Ask your administrator to reset it.",
   request_expired:
     "This sign-in request has expired. Go back to the app and start again.",
+  request_required: "Start again from the app you want to use.",
+  door_unknown:
+    "This sign-in request cannot be used. Start again from the app you want to use.",
+  flow_mismatch:
+    "This sign-in was started in another tab or for another app. Start again from the app you want to use.",
   empty: "Enter your email or your Login ID, and your password.",
   passwords_differ: "The two passwords are not the same.",
 };
@@ -278,7 +283,10 @@ export function SignInPage({
   }
 
   const brand = config.branding;
-  let title = "Sign in";
+  // The app being signed in to names the page (ajna-cloud-sdk#817); the button stays "Sign in".
+  let title = brand.appDisplayName
+    ? `Sign in to ${brand.appDisplayName}`
+    : "Sign in";
   let body: ReactNode = null;
   let submitLabel = "Sign in";
 
@@ -513,7 +521,14 @@ export function SignInPage({
     <main className="grid min-h-dvh place-items-center bg-ajna-background px-4 py-10 text-ajna-foreground">
       <section className="w-full max-w-sm" aria-labelledby={`${id}-title`}>
         <header className="mb-8 flex items-center gap-3">
-          {brand.logoUrl ? (
+          {brand.appLogoUrl ? (
+            <img
+              src={brand.appLogoUrl}
+              alt={brand.appDisplayName ?? brand.displayName}
+              referrerPolicy="no-referrer"
+              className="size-8 object-contain"
+            />
+          ) : brand.logoUrl ? (
             <img
               src={brand.logoUrl}
               alt={brand.displayName}

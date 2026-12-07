@@ -214,6 +214,58 @@ describe("the sign-in steps", () => {
     expect(steps.calls[1]?.body).not.toHaveProperty("request");
   });
 
+  // ajna-cloud-sdk#817: on the dedicated sign-in host the door comes from the pending request,
+  // so every step (not only the first) carries it.
+  it("sends the pending request on every later step and on forgot (sign-in host, #817)", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "totp" }))
+      .on("totp", ok({ step: "new_password" }))
+      .on("new-password", ok({ step: "mfa_setup" }))
+      .on("mfa-setup/begin", ok({ secret: SECRET, otpauth_uri: URI }))
+      .on("mfa-setup/verify", ok({ step: "done", next: "/" }));
+    const m = machine(steps, { config: { orgSlug: null, request: REQUEST } });
+    await m.submitPassword("ann@acme.test", PASSWORD);
+    await m.submitTotp(CODE);
+    await m.submitNewPassword(NEW_PASSWORD);
+    await m.submitMfaSetupCode(SETUP_CODE);
+    expect(steps.calls.map((c) => [c.step, c.body.request])).toEqual([
+      ["password", REQUEST],
+      ["totp", REQUEST],
+      ["new-password", REQUEST],
+      ["mfa-setup/begin", REQUEST],
+      ["mfa-setup/verify", REQUEST],
+    ]);
+
+    const forgot = new FakeSteps()
+      .on("forgot", ok({}))
+      .on("forgot/confirm", ok({}));
+    const f = machine(forgot, { config: { orgSlug: null, request: REQUEST } });
+    await f.startForgot("ann@acme.test");
+    await f.confirmForgot(CODE, NEW_PASSWORD);
+    expect(forgot.calls.map((c) => c.body.request)).toEqual([REQUEST, REQUEST]);
+  });
+
+  it("sends the pending request on the emailed-code step too (#817)", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok({ step: "admin_email_code" }))
+      .on("admin-email", ok({ step: "done", next: "/" }));
+    const m = machine(steps, { config: { orgSlug: null, request: REQUEST } });
+    await m.submitPassword("ann@acme.test", PASSWORD);
+    await m.submitAdminEmailCode(CODE);
+    expect(steps.calls[1]?.body.request).toBe(REQUEST);
+  });
+
+  it.each(["request_required", "door_unknown", "flow_mismatch"])(
+    "the sign-in host's %s ends the flow: back to the password, start again from the app (#817)",
+    async (code) => {
+      const steps = new FakeSteps().on("password", no(400, code));
+      const r = await machine(steps, {
+        config: { orgSlug: null, request: REQUEST },
+      }).submitPassword("ann@acme.test", PASSWORD);
+      expect(r).toEqual({ state: { step: "password" }, error: code });
+    },
+  );
+
   it("refuses a malformed request id instead of signing in to the wrong place", async () => {
     const steps = new FakeSteps();
     const r = await machine(steps, {
@@ -404,6 +456,9 @@ describe("the answer codes the page knows", () => {
       "step_in_progress",
       "mfa_reset_required",
       "request_expired",
+      "request_required",
+      "door_unknown",
+      "flow_mismatch",
       "invalid_request",
       "MEMBERSHIP_SUSPENDED",
       "not_org_member",
