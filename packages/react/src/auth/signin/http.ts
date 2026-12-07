@@ -78,6 +78,9 @@ export interface AuthConfig {
     displayName: string;
     appDisplayName: string | null;
     logoUrl: string | null;
+    /** The logo of the app being signed in to (ajna-cloud-sdk#817); shown in place of the
+     *  org's. Optional: a host that builds its own config may leave it out. */
+    appLogoUrl?: string | null;
     primaryColor: string | null;
   };
   /** The provider's risk-data script, only when the backend configures one. */
@@ -173,6 +176,20 @@ function mfaModeOf(value: unknown): MfaMode | null {
   return mode;
 }
 
+/** A logo URL: null when absent; an https URL on a pinned host; anything else is refused. */
+function pinnedLogo(
+  value: unknown,
+  pins: ConfigPins,
+  field: string,
+): string | null {
+  if (value === null || value === undefined) return null;
+  const url = httpsUrl(value);
+  if (!url || !pins.logoHosts.includes(url.hostname.toLowerCase())) {
+    throw new ConfigError(`config: ${field} is not on a pinned host`);
+  }
+  return url.toString();
+}
+
 /** Validate GET /v1/auth/config against the pins. Anything unexpected is refused. */
 export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
   const apiBase = apiBaseOf(pins);
@@ -184,14 +201,7 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
   if (org !== null && !(typeof org === "string" && ORG_SLUG.test(org)))
     throw new ConfigError("config: org_slug");
 
-  let logoUrl: string | null = null;
-  if (branding.logo_url !== null && branding.logo_url !== undefined) {
-    const url = httpsUrl(branding.logo_url);
-    if (!url || !pins.logoHosts.includes(url.hostname.toLowerCase())) {
-      throw new ConfigError("config: logo_url is not on a pinned host");
-    }
-    logoUrl = url.toString();
-  }
+  const logoUrl = pinnedLogo(branding.logo_url, pins, "logo_url");
 
   const colourRaw = branding.primary_color;
   if (
@@ -202,6 +212,9 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
     throw new ConfigError("config: primary_color");
   }
   const app = isObject(branding.app) ? branding.app : null;
+  const appLogoUrl = app
+    ? pinnedLogo(app.logo_url, pins, "app.logo_url")
+    : null;
   const flows = isObject(value.flows) ? value.flows : {};
   return {
     forgotPassword: flows.forgot_password === true,
@@ -216,6 +229,7 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
         ? str(app.display_name).slice(0, MAX_NAME) || null
         : null,
       logoUrl,
+      appLogoUrl,
       primaryColor:
         typeof colourRaw === "string" ? colourRaw.toLowerCase() : null,
     },
