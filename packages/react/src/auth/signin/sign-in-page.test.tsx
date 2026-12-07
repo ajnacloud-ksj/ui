@@ -169,6 +169,23 @@ describe("branding", () => {
 });
 
 describe("the app being signed in to (ajna-cloud-sdk#817)", () => {
+  it.each(["request_required", "door_unknown", "flow_mismatch"])(
+    "names the sign-in host's %s as text a person can act on",
+    async (code) => {
+      const { user, queue } = renderPage();
+      queue({
+        state: { step: "password" },
+        error: code as NonNullable<StepResult["error"]>,
+      });
+      await user.type(screen.getByTestId("signin-email"), "ann@acme.test");
+      await user.type(screen.getByTestId("signin-password"), PASSWORD);
+      await user.click(screen.getByTestId("signin-submit"));
+      expect((await screen.findByTestId("signin-error")).textContent).toContain(
+        "Start again from the app",
+      );
+    },
+  );
+
   it("titles the sign-in with the app's name, and the button stays Sign in", () => {
     renderPage();
     expect(
