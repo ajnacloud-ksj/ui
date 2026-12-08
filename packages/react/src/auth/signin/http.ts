@@ -173,6 +173,26 @@ function mfaModeOf(value: unknown): MfaMode | null {
   return mode;
 }
 
+/**
+ * The logo URL, only when it is https on a pinned host; otherwise null and ONE named line.
+ *
+ * The rule is "never load an image from a host that is not pinned". Dropping the logo keeps
+ * it; failing the whole config would turn an org admin's logo upload into a sign-in outage
+ * for their own org. The line names the host only (never the path or query of the URL).
+ */
+function pinnedLogoUrl(value: unknown, pins: ConfigPins): string | null {
+  if (value === null || value === undefined) return null;
+  const url = httpsUrl(value);
+  const host = url ? url.hostname.toLowerCase() : null;
+  if (url && host && pins.logoHosts.includes(host)) return url.toString();
+  console.warn(
+    `sign-in: LOGO_HOST_NOT_PINNED: the org logo is not shown (host ${
+      host ? JSON.stringify(host) : "not a valid https URL"
+    })`,
+  );
+  return null;
+}
+
 /** Validate GET /v1/auth/config against the pins. Anything unexpected is refused. */
 export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
   const apiBase = apiBaseOf(pins);
@@ -184,14 +204,7 @@ export function parseAuthConfig(value: unknown, pins: ConfigPins): AuthConfig {
   if (org !== null && !(typeof org === "string" && ORG_SLUG.test(org)))
     throw new ConfigError("config: org_slug");
 
-  let logoUrl: string | null = null;
-  if (branding.logo_url !== null && branding.logo_url !== undefined) {
-    const url = httpsUrl(branding.logo_url);
-    if (!url || !pins.logoHosts.includes(url.hostname.toLowerCase())) {
-      throw new ConfigError("config: logo_url is not on a pinned host");
-    }
-    logoUrl = url.toString();
-  }
+  const logoUrl = pinnedLogoUrl(branding.logo_url, pins);
 
   const colourRaw = branding.primary_color;
   if (
