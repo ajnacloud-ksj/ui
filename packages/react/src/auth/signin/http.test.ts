@@ -77,9 +77,12 @@ describe("parseAuthConfig (A1, provider-neutral)", () => {
   });
 
   it("needs no pin for a provider: an empty pin set still parses (Keycloak, no collector)", () => {
-    expect(() =>
-      parseAuthConfig(GOOD, { logoHosts: [], doorZone: null }),
-    ).toThrow(ConfigError); // the logo is not pinned
+    // An unpinned logo is dropped, not a failed page (LOGO_HOST_NOT_PINNED).
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      parseAuthConfig(GOOD, { logoHosts: [], doorZone: null }).branding.logoUrl,
+    ).toBeNull();
+    warn.mockRestore();
     expect(
       parseAuthConfig(withBranding({ logo_url: null }), {
         logoHosts: [],
@@ -115,7 +118,6 @@ describe("parseAuthConfig (A1, provider-neutral)", () => {
     [{ password_policy: "strong" }, "password_policy"],
     [withBranding({ org_slug: "Not A Slug" }), "org_slug"],
     [withBranding({ primary_color: "red" }), "primary_color"],
-    [withBranding({ logo_url: "https://evil.example/x.png" }), "logo_url"],
   ])("refuses %j", (patch, what) => {
     expect(() => parseAuthConfig({ ...GOOD, ...patch }, PINS)).toThrow(what);
   });
@@ -408,5 +410,78 @@ describe("httpStepsClient (POST /v1/auth/signin/*)", () => {
     expect(() =>
       httpStepsClient({ doorZone: null, apiBase: "/api" }, vi.fn()),
     ).not.toThrow();
+  });
+});
+
+describe("a logo on a host that is not pinned (LOGO_HOST_NOT_PINNED)", () => {
+  const warned = () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    return warn;
+  };
+
+  it("drops the logo, logs ONE named line with the host only, and keeps the rest of the config", () => {
+    const warn = warned();
+    const c = parseAuthConfig(
+      withBranding({
+        logo_url: "https://evil.example/brand/x.png?token=abc#frag",
+      }),
+      PINS,
+    );
+    expect(c.branding.logoUrl).toBeNull();
+    expect(c.orgSlug).toBe(GOOD.branding.org_slug);
+    expect(c.branding.primaryColor).toBe("#1a73e8");
+    expect(c.mfaMode).toBe("ON");
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain("LOGO_HOST_NOT_PINNED");
+    expect(line).toContain("evil.example");
+    expect(line).not.toContain("/brand/");
+    expect(line).not.toContain("token");
+    expect(line).not.toContain("frag");
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["not a URL", "not a url"],
+    ["http, not https", "http://static.example.test/a.png"],
+    ["userinfo", "https://user:pw@static.example.test/a.png"],
+    ["not a string", 42],
+  ])(
+    "drops a malformed logo URL (%s) the same way, without echoing it",
+    (_label, value) => {
+      const warn = warned();
+      const c = parseAuthConfig(withBranding({ logo_url: value }), PINS);
+      expect(c.branding.logoUrl).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0][0]);
+      expect(line).toContain("LOGO_HOST_NOT_PINNED");
+      expect(line).not.toContain("pw");
+      expect(line).not.toContain("/a.png");
+      warn.mockRestore();
+    },
+  );
+
+  it("keeps a logo on a pinned host, with no warning", () => {
+    const warn = warned();
+    const c = parseAuthConfig(GOOD, PINS);
+    expect(c.branding.logoUrl).toBe(
+      "https://static.example.test/brand/acme.png",
+    );
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("still fails the whole config for every OTHER bad field", () => {
+    const warn = warned();
+    expect(() =>
+      parseAuthConfig(
+        withBranding({
+          logo_url: "https://evil.example/x.png",
+          org_slug: "Not A Slug",
+        }),
+        PINS,
+      ),
+    ).toThrow(ConfigError);
+    warn.mockRestore();
   });
 });
