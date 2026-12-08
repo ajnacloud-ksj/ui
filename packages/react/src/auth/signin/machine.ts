@@ -21,8 +21,20 @@ export interface OrgLink {
 export type SignInState =
   | { step: "password"; notice?: "password_reset" }
   | { step: "totp" }
-  /** R1: an admin with no authenticator: enter the code we emailed, then the set-up. */
-  | { step: "admin_email_code" }
+  /**
+   * R1: an admin with no authenticator: enter the code we emailed, then the set-up.
+   * `codeSent` true: a working code exists, mailed at `codeSentAt` (for a code REUSED from an
+   * earlier mail in the hour, the FIRST mail's time); false: no working code (the send failed,
+   * it was used, or the person is already enrolled), and no `codeSentAt`. `newCodeAfter`: the
+   * earliest time a new code may be asked for. All times are Unix epoch SECONDS (SDK #853).
+   */
+  | {
+      step: "admin_email_code";
+      codeSent: true;
+      codeSentAt: number;
+      newCodeAfter: number;
+    }
+  | { step: "admin_email_code"; codeSent: false; newCodeAfter: number }
   | { step: "mfa_setup"; otpauthUri: string; secret: string }
   | { step: "new_password" }
   | { step: "forgot_code" }
@@ -128,6 +140,10 @@ function errorCode(code: string): StepErrorCode {
   return "unavailable";
 }
 
+/** An integer Unix time in SECONDS (not milliseconds, not a string). */
+const EPOCH_SECONDS = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
 export function createSignIn(deps: SignInDeps): SignInMachine {
   const { steps } = deps;
   const orgSlug = deps.config.orgSlug;
@@ -174,7 +190,7 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       case "new_password":
         return set({ step: "new_password" });
       case "admin_email_code":
-        return set({ step: "admin_email_code" });
+        return adminEmailCode(reply.body);
       case "mfa_setup":
         return mfaSetup(reply.body);
       case "done": {
@@ -184,6 +200,43 @@ export function createSignIn(deps: SignInDeps): SignInMachine {
       default:
         return stay("unavailable");
     }
+  }
+
+  /**
+   * The emailed-code answer, parsed strictly (SDK #853): `code_sent` (boolean) and
+   * `new_code_after` (integer epoch seconds) always; `code_sent_at` (integer epoch seconds)
+   * present IF AND ONLY IF `code_sent` is true. Anything else is refused by name.
+   */
+  function adminEmailCode(body: Record<string, unknown>): StepResult {
+    const sent = body.code_sent;
+    const after = body.new_code_after;
+    const hasAt = Object.prototype.hasOwnProperty.call(body, "code_sent_at");
+    const at = body.code_sent_at;
+    let fault: string | null = null;
+    if (typeof sent !== "boolean") fault = "code_sent is not a boolean";
+    else if (!EPOCH_SECONDS(after))
+      fault = "new_code_after is not integer epoch seconds";
+    else if (sent && !EPOCH_SECONDS(at))
+      fault = "code_sent is true without integer epoch seconds code_sent_at";
+    else if (!sent && hasAt)
+      fault = "code_sent is false but code_sent_at is present";
+    if (fault !== null) {
+      // The field NAMES only (never a value): the next "unavailable" can be traced.
+      console.warn(`sign-in: a malformed admin_email_code answer: ${fault}`);
+      return stay("unavailable");
+    }
+    return sent
+      ? set({
+          step: "admin_email_code",
+          codeSent: true,
+          codeSentAt: at as number,
+          newCodeAfter: after as number,
+        })
+      : set({
+          step: "admin_email_code",
+          codeSent: false,
+          newCodeAfter: after as number,
+        });
   }
 
   async function mfaSetup(body: Record<string, unknown>): Promise<StepResult> {

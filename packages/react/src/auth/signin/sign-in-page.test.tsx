@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   fakeAuthenticatorSecret,
@@ -206,10 +206,113 @@ describe("TOTP step", () => {
   });
 });
 
+/** Epoch seconds the page tests run at (fake Date), in a FIXED zone (Asia/Kolkata, UTC+5:30). */
+const NOW_S = 1_800_000_000; // 08:00 UTC = 13:30 in Kolkata
+function emailCode(sent: boolean, sentAt: number, after: number): SignInState {
+  return sent
+    ? {
+        step: "admin_email_code",
+        codeSent: true,
+        codeSentAt: sentAt,
+        newCodeAfter: after,
+      }
+    : { step: "admin_email_code", codeSent: false, newCodeAfter: after };
+}
+
 describe("R1: an admin with no authenticator", () => {
+  let tz: string | undefined;
+  beforeEach(() => {
+    tz = process.env.TZ;
+    process.env.TZ = "Asia/Kolkata";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW_S * 1000);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  });
+
+  it("formats epoch seconds as the viewer's local HH:MM", () => {
+    renderPage(emailCode(true, NOW_S, NOW_S + 3540));
+    const text = document.body.textContent!;
+    expect(text).toContain("We sent a 6-digit code to your email at 13:30.");
+    expect(text).toContain("You can ask for a new code after 14:29.");
+  });
+
+  it("a fresh code: when it was mailed, when a new one may be asked, the code field, nothing about a window", () => {
+    renderPage(emailCode(true, NOW_S - 5, NOW_S + 3595));
+    const text = document.body.textContent!;
+    expect(text).toContain(
+      "We sent a 6-digit code to your email at 13:29. Enter it below.",
+    );
+    expect(text).toContain("You can ask for a new code after 14:29.");
+    expect(text).not.toMatch(/window/i);
+    expect(text).not.toMatch(/10 minutes/);
+    expect(screen.getByTestId("signin-totp")).toBeTruthy();
+    expect(screen.getByTestId("signin-submit")).toBeTruthy();
+  });
+
+  it("a REUSED code (mailed earlier in the hour): names the FIRST mail's time, not now", () => {
+    renderPage(emailCode(true, NOW_S - 1500, NOW_S + 2100));
+    const text = document.body.textContent!;
+    expect(text).toContain(
+      "We sent a 6-digit code to your email at 13:05. Enter it below.",
+    );
+    expect(text).toContain("You can ask for a new code after 14:05.");
+    expect(text).not.toContain("at 13:30");
+  });
+
+  it("a working code whose new-code time has passed: the 'after' sentence is hidden", () => {
+    renderPage(emailCode(true, NOW_S - 3700, NOW_S - 100));
+    const text = document.body.textContent!;
+    expect(text).toContain("We sent a 6-digit code to your email at");
+    expect(text).not.toContain("You can ask for a new code after");
+  });
+
+  it("no working code: ONLY 'cannot get a new code', no code field, and a Start again action", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW_S * 1000);
+    const { user, machine } = renderPage(emailCode(false, 0, NOW_S + 900));
+    const text = document.body.textContent!;
+    expect(text).toContain(
+      "You cannot get a new code now. Try again after 13:45.",
+    );
+    expect(text).not.toMatch(/We sent/);
+    expect(screen.queryByTestId("signin-totp")).toBeNull();
+    expect(screen.queryByTestId("signin-submit")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Start again" }));
+    expect(machine.backToPassword).toHaveBeenCalled();
+  });
+
+  it("no working code and the new-code time has PASSED: says to start again, never 'Try again after' a past time", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW_S * 1000);
+    const { user, machine } = renderPage(emailCode(false, 0, NOW_S - 300));
+    const text = document.body.textContent!;
+    expect(text).toContain(
+      "You cannot use a code from this sign-in. Start again to get a new code.",
+    );
+    expect(text).not.toContain("Try again after");
+    expect(text).not.toMatch(/We sent/);
+    expect(screen.queryByTestId("signin-totp")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Start again" }));
+    expect(machine.backToPassword).toHaveBeenCalled();
+  });
+
+  it("never shows the email address", () => {
+    renderPage(emailCode(true, NOW_S - 60, NOW_S + 3540));
+    expect(document.body.textContent!).not.toMatch(/@/);
+  });
+
   it("asks for the emailed code and sends it", async () => {
+    vi.useRealTimers();
     const code = fakeOneTimeCode();
-    const { user, machine } = renderPage({ step: "admin_email_code" });
+    const { user, machine } = renderPage(
+      emailCode(true, NOW_S - 120, NOW_S + 3480),
+    );
     // Its own title (ui#50): the code comes from the email, not from an app.
     expect(
       screen.getByRole("heading", { name: "Check your email" }),

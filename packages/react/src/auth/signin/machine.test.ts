@@ -60,11 +60,21 @@ function machine(steps: FakeSteps, extra: Partial<SignInDeps> = {}) {
   return createSignIn({ config: { orgSlug: "acme" }, steps, ...extra });
 }
 
+const SENT_AT = 1_800_000_000;
+const NEW_AFTER = SENT_AT + 3600;
+/** SDK #853's answer when a working code exists (exactly these keys). */
+const EMAIL_CODE = {
+  step: "admin_email_code",
+  code_sent: true,
+  code_sent_at: SENT_AT,
+  new_code_after: NEW_AFTER,
+};
+
 describe("R1: an admin with no authenticator", () => {
   const SECRET = "JBSWY3DPEHPK3PXP";
   it("the emailed code, then the set-up, then done", async () => {
     const steps = new FakeSteps()
-      .on("password", ok({ step: "admin_email_code" }))
+      .on("password", ok(EMAIL_CODE))
       .on(
         "admin-email",
         ok({
@@ -77,6 +87,9 @@ describe("R1: an admin with no authenticator", () => {
     const m = machine(steps);
     expect((await m.submitPassword("ann@acme.test", PASSWORD)).state).toEqual({
       step: "admin_email_code",
+      codeSent: true,
+      codeSentAt: SENT_AT,
+      newCodeAfter: NEW_AFTER,
     });
     expect((await m.submitAdminEmailCode(` ${CODE} `)).state).toMatchObject({
       step: "mfa_setup",
@@ -95,10 +108,7 @@ describe("R1: an admin with no authenticator", () => {
   });
 
   it("a short code is refused before any call; another step's state expires", async () => {
-    const steps = new FakeSteps().on(
-      "password",
-      ok({ step: "admin_email_code" }),
-    );
+    const steps = new FakeSteps().on("password", ok(EMAIL_CODE));
     const m = machine(steps);
     expect((await m.submitAdminEmailCode(CODE)).error).toBe("session_expired");
     await m.submitPassword("ann@acme.test", PASSWORD);
@@ -425,5 +435,81 @@ describe("the answer codes the page knows", () => {
       expect.stringContaining('"brand_new_code"'),
     );
     warn.mockRestore();
+  });
+});
+
+describe("R1: the emailed-code answer (SDK #853)", () => {
+  const answer = async (body: Record<string, unknown>) => {
+    const steps = new FakeSteps().on("password", ok(body));
+    return machine(steps).submitPassword("ann@acme.test", PASSWORD);
+  };
+
+  it("a working code: code_sent true with when it was sent and when a new one may be asked", async () => {
+    expect((await answer(EMAIL_CODE)).state).toEqual({
+      step: "admin_email_code",
+      codeSent: true,
+      codeSentAt: SENT_AT,
+      newCodeAfter: NEW_AFTER,
+    });
+  });
+
+  it("no working code: code_sent false, with no code_sent_at", async () => {
+    const r = await answer({
+      step: "admin_email_code",
+      code_sent: false,
+      new_code_after: NEW_AFTER,
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.state).toEqual({
+      step: "admin_email_code",
+      codeSent: false,
+      newCodeAfter: NEW_AFTER,
+    });
+  });
+
+  it.each([
+    [
+      "code_sent missing",
+      { step: "admin_email_code", new_code_after: NEW_AFTER },
+    ],
+    ["code_sent not a boolean", { ...EMAIL_CODE, code_sent: "yes" }],
+    [
+      "new_code_after missing",
+      { step: "admin_email_code", code_sent: true, code_sent_at: SENT_AT },
+    ],
+    ["new_code_after not an integer", { ...EMAIL_CODE, new_code_after: 1.5 }],
+    [
+      "new_code_after a string",
+      { ...EMAIL_CODE, new_code_after: String(NEW_AFTER) },
+    ],
+    [
+      "code_sent true without code_sent_at",
+      { step: "admin_email_code", code_sent: true, new_code_after: NEW_AFTER },
+    ],
+    ["code_sent_at not an integer", { ...EMAIL_CODE, code_sent_at: "now" }],
+    [
+      "code_sent false WITH a code_sent_at",
+      { ...EMAIL_CODE, code_sent: false },
+    ],
+  ])(
+    "refuses a malformed answer (%s) by name, and stays put",
+    async (_why, body) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const r = await answer(body);
+      expect(r.error).toBe("unavailable");
+      expect(r.state).toEqual({ step: "password" });
+      expect(String(warn.mock.calls[0]?.[0])).toContain("admin_email_code");
+      warn.mockRestore();
+    },
+  );
+
+  it("the earlier code is sent again in a new window: the machine ties no code to this tab", async () => {
+    const steps = new FakeSteps()
+      .on("password", ok(EMAIL_CODE))
+      .on("admin-email", ok({ step: "done", next: "/home" }));
+    const m = machine(steps);
+    await m.submitPassword("ann@acme.test", PASSWORD);
+    await m.submitAdminEmailCode(CODE);
+    expect(steps.calls[1].body).toEqual({ code: CODE });
   });
 });
