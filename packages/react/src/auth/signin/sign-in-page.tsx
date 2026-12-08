@@ -172,6 +172,42 @@ function field(form: HTMLFormElement, name: string): string {
   return String(new FormData(form).get(name) ?? "");
 }
 
+/** Unix epoch SECONDS as the viewer's local time, HH:MM. */
+function localTime(epochSeconds: number): string {
+  const d = new Date(epochSeconds * 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/**
+ * " You can ask for a new code after HH:MM." while that time is still ahead. The clock is read
+ * once, when the step's view mounts (a lazy state initializer: render itself stays pure).
+ */
+function NewCodeAfter({ epochSeconds }: { epochSeconds: number }) {
+  const [mountedAt] = useState(() => Date.now());
+  if (epochSeconds * 1000 <= mountedAt) return null;
+  return <> You can ask for a new code after {localTime(epochSeconds)}.</>;
+}
+
+/**
+ * The no-working-code text: while a new code is still not allowed, when it will be; once that
+ * time has passed, to start again (never "Try again after" a time already gone).
+ */
+function NoCodeText({ epochSeconds }: { epochSeconds: number }) {
+  const [mountedAt] = useState(() => Date.now());
+  if (epochSeconds * 1000 > mountedAt) {
+    return (
+      <>
+        You cannot get a new code now. Try again after {localTime(epochSeconds)}
+        .
+      </>
+    );
+  }
+  return (
+    <>You cannot use a code from this sign-in. Start again to get a new code.</>
+  );
+}
+
 export function SignInPage({
   config,
   onDone,
@@ -358,15 +394,20 @@ export function SignInPage({
     );
   } else if (state.step === "admin_email_code") {
     // Its own title (ui#50): this code comes from the email. The next
-    // step (mfa_setup) adds the authenticator app.
+    // step (mfa_setup) adds the authenticator app. SDK #853: a second sign-in
+    // in the hour REUSES the first mail's code, so the page names when that
+    // mail left and never says a new one was sent; no code is tied to a window.
     title = "Check your email";
     submitLabel = "Continue";
-    body = (
+    body = state.codeSent ? (
       <>
-        <p className="text-sm text-ajna-muted-foreground">
+        <p
+          className="text-sm text-ajna-muted-foreground"
+          data-testid="signin-email-code-note"
+        >
           Your account needs an authenticator app. We sent a 6-digit code to
-          your email. Enter it here to set up the app. The code works for 10
-          minutes, in this window only.
+          your email at {localTime(state.codeSentAt)}. Enter it below.
+          <NewCodeAfter epochSeconds={state.newCodeAfter} />
         </p>
         <CodeField
           data-testid="signin-totp"
@@ -374,6 +415,15 @@ export function SignInPage({
           label="The 6-digit code from the email"
         />
       </>
+    ) : (
+      <div className="space-y-4 text-sm" data-testid="signin-email-code-none">
+        <p>
+          <NoCodeText epochSeconds={state.newCodeAfter} />
+        </p>
+        <Button type="button" variant="outline" onClick={backToPassword}>
+          Start again
+        </Button>
+      </div>
     );
   } else if (state.step === "mfa_setup") {
     title = "Set up two-step sign-in";
@@ -508,7 +558,11 @@ export function SignInPage({
   }
 
   const showForm =
-    !refusal && state.step !== "not_member" && state.step !== "done";
+    !refusal &&
+    state.step !== "not_member" &&
+    state.step !== "done" &&
+    // No working emailed code: no code field (any code would be refused).
+    !(state.step === "admin_email_code" && !state.codeSent);
   const showBack = state.step !== "password" || askingForgot;
 
   return (
