@@ -8,6 +8,7 @@ import {
   type ClientCode,
   type PlatformClientOptions,
   platformSend,
+  SIGN_IN_ENDED_MESSAGE,
 } from "../shared/platform-request";
 import {
   ACCOUNT_ERROR_CODES,
@@ -44,6 +45,7 @@ export class AccountError extends Error {
 }
 
 const MESSAGES: Record<Exclude<AccountClientCode, "unexpected">, string> = {
+  sign_in_required: SIGN_IN_ENDED_MESSAGE,
   reauth:
     "Sign in again to make this change: it needs a sign-in from the last hour.",
   forbidden: "You do not have the permission to do this.",

@@ -13,6 +13,7 @@ import {
   type ClientCode,
   type PlatformClientOptions,
   platformSend,
+  SIGN_IN_ENDED_MESSAGE,
 } from "../shared/platform-request";
 import {
   LOGO_MAX_BYTES,
@@ -76,6 +77,7 @@ const MESSAGES: Record<
   Exclude<SettingsClientCode, "unexpected" | "invalid_value">,
   string
 > = {
+  sign_in_required: SIGN_IN_ENDED_MESSAGE,
   reauth:
     "Sign in again to change the settings: a change needs a sign-in from the last hour.",
   forbidden: "You do not have the permission to change the settings here.",
