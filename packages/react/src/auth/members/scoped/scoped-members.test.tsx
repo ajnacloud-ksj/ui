@@ -63,13 +63,15 @@ describe("ScopedMembers: the scope id comes only from the API", () => {
     expect(api.me).toHaveBeenCalledWith("app:acme:pharma_qr");
   });
 
-  it("asks for the platform with no org and uses the one the API lists", async () => {
-    const api = fakeApi([
-      { scope: "platform", kind: "platform", label: "Platform" },
-    ]);
+  it("opens the platform by its fixed id, with NO scope lookup (never an empty org)", async () => {
+    // The cockpit's GET /v1/scopes is per org (?org= required); a call without one is
+    // 422 unknown_scope "org ''". The platform's id is the contract's fixed "platform".
+    const api = fakeApi(new Error("the platform must not list scopes"));
     render(<ScopedMembers api={api} place={{ kind: "platform" }} />);
-    await screen.findByTestId("scope-members-no-permission");
-    expect(api.scopes).toHaveBeenCalledWith(undefined);
+    expect(
+      (await screen.findByTestId("scope-members-no-permission")).textContent,
+    ).toContain("Members: Platform");
+    expect(api.scopes).not.toHaveBeenCalled();
     expect(api.me).toHaveBeenCalledWith("platform");
   });
 
@@ -77,10 +79,6 @@ describe("ScopedMembers: the scope id comes only from the API", () => {
     [
       "an app the org does not have",
       { kind: "app" as const, org: "acme", app: "greenbox" },
-    ],
-    [
-      "the platform for a person who is not an operator",
-      { kind: "platform" as const },
     ],
   ])("shows an explicit state for %s, and opens nothing", async (_n, place) => {
     const api = fakeApi(SCOPES);
