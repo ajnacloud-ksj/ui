@@ -210,6 +210,13 @@ describe("R1: an admin with no authenticator", () => {
   it("asks for the emailed code and sends it", async () => {
     const code = fakeOneTimeCode();
     const { user, machine } = renderPage({ step: "admin_email_code" });
+    // Its own title (ui#50): the code comes from the email, not from an app.
+    expect(
+      screen.getByRole("heading", { name: "Check your email" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "Set up two-step sign-in" }),
+    ).toBeNull();
     expect(
       screen.getByText(/We sent a 6-digit code to your email/),
     ).toBeTruthy();
@@ -229,6 +236,9 @@ describe("MFA setup", () => {
       otpauthUri: fakeOtpauthUri(secret),
       secret,
     });
+    expect(
+      screen.getByRole("heading", { name: "Set up two-step sign-in" }),
+    ).toBeTruthy();
     expect(
       screen.getByTestId("signin-mfa-qr").querySelector("svg"),
     ).not.toBeNull();

@@ -113,7 +113,13 @@ async function namesOf(
   const queries = orgs.map(
     (org) => `?${new URLSearchParams({ org }).toString()}`,
   );
-  if (records.some((r) => r.kind === "platform")) queries.push("");
+  // The platform is never looked up: the cockpit lists scopes only per org (an empty org is
+  // 422 unknown_scope); its id and name are fixed.
+  const platform: [string, string][] = records.some(
+    (r) => r.kind === "platform",
+  )
+    ? [["platform", "Platform"]]
+    : [];
   const lists = await Promise.all(
     queries.map((q) =>
       send<{ scopes: { scope: string; label: string }[] }>(
@@ -122,9 +128,10 @@ async function namesOf(
       ),
     ),
   );
-  return new Map(
-    lists.flatMap((l) => l.scopes.map((s) => [s.scope, s.label] as const)),
-  );
+  return new Map([
+    ...platform,
+    ...lists.flatMap((l) => l.scopes.map((s) => [s.scope, s.label] as const)),
+  ]);
 }
 
 export function accountApi(options: AccountApiOptions): AccountApi {
