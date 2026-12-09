@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Banner } from "@/components/banner";
 
 import { type ScopeMembersApi, scopeMembersErrorMessage } from "./scope-api";
-import type { ScopeEntry } from "./scope-contract";
+import type { KnownAnswer, ScopeEntry } from "./scope-contract";
 import { ScopeMembersScreen } from "./scope-members-screen";
 import { pickScope, type ScopePlace } from "./scope-rules";
 
@@ -11,6 +11,8 @@ export interface ScopedMembersProps {
   api: ScopeMembersApi;
   /** Where the host shows the screen. The scope id always comes from `GET /v1/scopes`. */
   place: ScopePlace;
+  /** The /me answers the host already read in this page load (see ScopeMembersScreen). */
+  knownMe?: readonly KnownAnswer[];
   nowSeconds?: () => number;
 }
 
@@ -37,22 +39,36 @@ const PLATFORM_ENTRY: ScopeEntry = {
   label: "Platform",
 };
 
-export function ScopedMembers({ api, place, nowSeconds }: ScopedMembersProps) {
+export function ScopedMembers({
+  api,
+  place,
+  knownMe,
+  nowSeconds,
+}: ScopedMembersProps) {
   if (place.kind === "platform")
     return (
       <ScopeMembersScreen
         api={api}
         scope={PLATFORM_ENTRY.scope}
         label={PLATFORM_ENTRY.label}
+        knownMe={knownMe}
         nowSeconds={nowSeconds}
       />
     );
-  return <OrgScopedMembers api={api} place={place} nowSeconds={nowSeconds} />;
+  return (
+    <OrgScopedMembers
+      api={api}
+      place={place}
+      knownMe={knownMe}
+      nowSeconds={nowSeconds}
+    />
+  );
 }
 
 function OrgScopedMembers({
   api,
   place,
+  knownMe,
   nowSeconds,
 }: ScopedMembersProps & { place: Exclude<ScopePlace, { kind: "platform" }> }) {
   const org = place.org;
@@ -100,6 +116,7 @@ function OrgScopedMembers({
       scope={entry.scope}
       label={entry.label}
       orgScope={orgScope}
+      knownMe={knownMe}
       nowSeconds={nowSeconds}
     />
   );

@@ -58,6 +58,10 @@ export interface Me {
   step_up_until?: number;
 }
 
+/** What a host already knows of one scope's /me in this page load: the answer, or the refusal
+ *  it got (e.g. an app-only person's org /me), so the screen does not ask again. */
+export type KnownAnswer = Me | { scope: ScopeId; refused: unknown };
+
 export interface AuditEntry {
   at: string;
   actor: string;

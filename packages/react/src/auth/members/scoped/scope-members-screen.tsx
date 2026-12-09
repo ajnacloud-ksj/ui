@@ -13,6 +13,7 @@ import {
 import type {
   AuditPage,
   InviteInput,
+  KnownAnswer,
   Me,
   Membership,
   RoleDefinition,
@@ -46,7 +47,7 @@ export interface ScopeMembersScreenProps {
    *  again, so each scope's /me is read once per load. Pass only answers from the current load:
    *  never stored, never kept across a navigation or a sign-in change. Without it the screen
    *  reads each /me itself, once. */
-  knownMe?: readonly Me[];
+  knownMe?: readonly KnownAnswer[];
   /** Where "Open <app>" goes after the person accepts their invitation (default: the host's
    *  home, which lists the app's tile once the membership is active). */
   openHref?: string;
@@ -104,18 +105,21 @@ const VIA_ORG_CAPABILITIES = new Set([
 function answerFor(
   api: ScopeMembersApi,
   scope: ScopeId,
-  known: readonly Me[] | undefined,
+  known: readonly KnownAnswer[] | undefined,
   fresh: boolean,
 ): Promise<Me> {
   const given = fresh ? undefined : known?.find((m) => m.scope === scope);
-  return given ? Promise.resolve(given) : api.me(scope);
+  if (!given) return api.me(scope);
+  return "refused" in given
+    ? Promise.reject(given.refused)
+    : Promise.resolve(given);
 }
 
 async function readMe(
   api: ScopeMembersApi,
   scope: ScopeId,
   orgScope: ScopeId | undefined,
-  known: readonly Me[] | undefined,
+  known: readonly KnownAnswer[] | undefined,
   fresh: boolean,
 ): Promise<{ me: Me; viaOrg: boolean }> {
   try {
@@ -153,7 +157,7 @@ async function loadScope(
   api: ScopeMembersApi,
   scope: ScopeId,
   orgScope: ScopeId | undefined,
-  known: readonly Me[] | undefined,
+  known: readonly KnownAnswer[] | undefined,
   after: "load" | "fresh" | { me: Me; viaOrg: boolean },
 ) {
   const { me, viaOrg } =
@@ -279,6 +283,13 @@ export function ScopeMembersScreen({
       },
       (error: unknown) => setNotice(acceptMessage(error)),
     );
+  // The hint goes with the button wherever the button shows (the via-org state too: an owner
+  // who has just invited itself is not a member yet, and the cockpit's /me says 404 for it).
+  const acceptHint = (
+    <p className="text-sm" data-testid="scope-members-accept-hint">
+      {`If you have been invited to ${label}, press Accept the invitation to start.`}
+    </p>
+  );
   const acceptButton = (
     <Button
       variant="outline"
@@ -331,9 +342,7 @@ export function ScopeMembersScreen({
           title={title}
           description={`You are not a member of ${label}.`}
         />
-        <p className="text-sm" data-testid="scope-members-accept-hint">
-          {`If you have been invited to ${label}, press Accept the invitation to start.`}
-        </p>
+        {acceptHint}
         {acceptButton}
         {noticeBanner}
       </section>
@@ -397,8 +406,9 @@ export function ScopeMembersScreen({
             variant="neutral"
             data-testid="scope-members-via-org"
             title={`You manage the members of ${label} through the organisation.`}
-            description={`You are not a member of ${label} yourself. To use it, invite yourself with a role, then accept the invitation.`}
+            description={`You are not a member of ${label} yourself. To use it: 1. Invite yourself with a role. 2. Press "Accept the invitation".`}
           />
+          {acceptHint}
           {acceptButton}
         </div>
       )}

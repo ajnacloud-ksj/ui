@@ -9,8 +9,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { type ScopeMembersApi, ScopeMembersError } from "./scope-api";
-import type { Me, Membership, RoleDefinition } from "./scope-contract";
+import type {
+  KnownAnswer,
+  Me,
+  Membership,
+  RoleDefinition,
+  ScopeEntry,
+} from "./scope-contract";
 import { ScopeMembersScreen } from "./scope-members-screen";
+import { ScopedMembers } from "./scoped-members";
 
 const APP = "app:acme:plantmanager";
 const ORG = "org:acme";
@@ -92,7 +99,7 @@ function fakeApi(org: Me, appMember: { now: boolean }) {
 const meCalls = (api: { me: ReturnType<typeof vi.fn> }, scope: string) =>
   api.me.mock.calls.filter(([s]) => s === scope).length;
 
-async function show(api: ScopeMembersApi, known?: Me[]) {
+async function show(api: ScopeMembersApi, known?: KnownAnswer[]) {
   render(
     <ScopeMembersScreen
       api={api}
@@ -235,5 +242,68 @@ describe("one /me read per scope per load", () => {
       await screen.findByTestId("scope-members-confirm-ok"),
     );
     await waitFor(() => expect(meCalls(api, ORG)).toBe(1));
+  });
+
+  it("ScopedMembers passes the host's answers through (the portal's app Members page)", async () => {
+    const api = fakeApi(orgOwner, { now: false });
+    api.scopes = vi.fn(async (): Promise<ScopeEntry[]> => [
+      { scope: ORG, kind: "org", label: "Acme" },
+      {
+        scope: APP,
+        kind: "app",
+        label: "Plant Manager",
+        app_name: "plantmanager",
+      },
+    ]);
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "app", org: "acme", app: "plantmanager" }}
+        knownMe={[orgOwner]}
+        nowSeconds={() => NOW}
+      />,
+    );
+    await screen.findByTestId("scope-members-via-org");
+    expect(meCalls(api, ORG)).toBe(0);
+    expect(meCalls(api, APP)).toBe(1);
+  });
+
+  it("the refused-org guest: the host's refusal is used, the org never asked (gate 1 + 2 = 3)", async () => {
+    const api = fakeApi(orgMember, { now: false });
+    await show(api, [
+      { scope: ORG, refused: new ScopeMembersError("not_member", 404) },
+    ]);
+    expect(screen.getByTestId("scope-members-accept-hint")).toBeTruthy();
+    expect(meCalls(api, ORG)).toBe(0);
+    await userEvent.click(screen.getByTestId("scope-members-accept"));
+    await screen.findByTestId("scope-members-accepted");
+    await waitFor(() => expect(meCalls(api, APP)).toBe(2));
+    expect(meCalls(api, ORG)).toBe(0);
+  });
+
+  it("a known refusal of the screen's OWN scope is read again after an accept", async () => {
+    const api = fakeApi(orgMember, { now: false });
+    await show(api, [
+      { scope: ORG, refused: new ScopeMembersError("not_member", 404) },
+      { scope: APP, refused: new ScopeMembersError("not_member", 404) },
+    ]);
+    expect(meCalls(api, APP)).toBe(0);
+    await userEvent.click(screen.getByTestId("scope-members-accept"));
+    await screen.findByTestId("scope-members-accepted");
+    await waitFor(() => expect(meCalls(api, APP)).toBe(1));
+  });
+
+  it("the via-org state says both steps and shows the accept hint with the button", async () => {
+    const api = fakeApi(orgOwner, { now: false });
+    await show(api, [orgOwner]);
+    const banner =
+      screen.getByTestId("scope-members-via-org").textContent ?? "";
+    expect(banner).toContain("1. Invite yourself with a role.");
+    expect(banner).toContain('2. Press "Accept the invitation".');
+    expect(banner).not.toContain("To use it, invite yourself");
+    expect(screen.getByTestId("scope-members-accept-hint").textContent).toBe(
+      "If you have been invited to Plant Manager, press Accept the invitation to start.",
+    );
+    expect(screen.getByTestId("scope-members-accept")).toBeTruthy();
   });
 });
