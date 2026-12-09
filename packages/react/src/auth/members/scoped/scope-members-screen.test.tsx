@@ -150,6 +150,47 @@ describe("a failed audit read stays in its own panel", () => {
     expect(byId("scope-members-audit-retry")).toBeNull();
   });
 
+  it("shows the members and roles while the audit read is still running, with the panel's own loading state", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.audit).mockReturnValue(new Promise(() => {}));
+    await show(api);
+    expect(screen.getByText("ana@example.test")).toBeTruthy();
+    expect(byId("scope-members-error")).toBeNull();
+    expect(byId("scope-members-audit")?.textContent).toContain(
+      "Loading the audit trail",
+    );
+  });
+
+  it("fills the audit panel in after the members list is shown", async () => {
+    const api = fakeApi(ADMIN);
+    let finish: (
+      page: Awaited<ReturnType<ScopeMembersApi["audit"]>>,
+    ) => void = () => {};
+    vi.mocked(api.audit).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await show(api);
+    expect(screen.getByText("ana@example.test")).toBeTruthy();
+    finish({
+      entries: [
+        {
+          at: "2026-12-04T02:00:00Z",
+          actor: "sub-a",
+          action: "member.invite",
+          scope: SCOPE,
+          target: "bo",
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(byId("scope-members-audit")?.textContent).toContain(
+        "member.invite",
+      ),
+    );
+  });
+
   it("never retries the audit read by itself", async () => {
     const api = fakeApi(ADMIN);
     vi.mocked(api.audit).mockRejectedValue(new Error("timeout"));

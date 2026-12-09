@@ -43,7 +43,10 @@ export interface ScopeMembersScreenProps {
 
 /** The audit panel's own state: a failed audit read never fails the Members screen. */
 type AuditState =
-  { state: "none" } | { state: "ready"; page: AuditPage } | { state: "failed" };
+  | { state: "none" }
+  | { state: "loading" }
+  | { state: "ready"; page: AuditPage }
+  | { state: "failed" };
 
 interface Loaded {
   me: Me;
@@ -68,14 +71,15 @@ type Load =
 async function loadScope(api: ScopeMembersApi, scope: ScopeId) {
   const me = await api.me(scope);
   const readMembers = can(me, "members.read");
-  // The audit read is separate: it may be slow or fail on its own (its panel says so).
-  const [members, roles, audit] = await Promise.all([
+  // The audit read is NOT awaited here: the members and roles show as soon as THEY answer,
+  // and the audit panel fills in later (or says it could not load) on its own.
+  const [members, roles] = await Promise.all([
     readMembers ? api.members(scope) : null,
     readMembers ? api.roles(scope) : null,
-    can(me, "audit.read")
-      ? readAudit(api, scope)
-      : Promise.resolve<AuditState>({ state: "none" }),
   ]);
+  const audit: AuditState = can(me, "audit.read")
+    ? { state: "loading" }
+    : { state: "none" };
   return { me, members, roles, audit };
 }
 
@@ -105,25 +109,36 @@ export function ScopeMembersScreen({
   const [inviting, setInviting] = useState(false);
   const now = useClock(nowSeconds);
 
-  const reload = useCallback(() => {
-    if (badScope) return;
-    loadScope(api, scope).then(
-      (data) => setLoad({ scope, state: "ready", data }),
-      (error: unknown) => setLoad({ scope, state: "failed", error }),
-    );
-  }, [api, scope, badScope]);
-  useEffect(reload, [reload]);
-
-  /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
-  const retryAudit = useCallback(() => {
-    void readAudit(api, scope).then((audit) =>
+  /** Put one audit answer into the screen, if the screen still shows this scope. */
+  const setAudit = useCallback(
+    (audit: AuditState) =>
       setLoad((current) =>
         current && current.scope === scope && current.state === "ready"
           ? { ...current, data: { ...current.data, audit } }
           : current,
       ),
+    [scope],
+  );
+
+  const reload = useCallback(() => {
+    if (badScope) return;
+    loadScope(api, scope).then(
+      (data) => {
+        setLoad({ scope, state: "ready", data });
+        // The audit trail is read once, after the screen shows (never retried by itself).
+        if (data.audit.state === "loading")
+          void readAudit(api, scope).then(setAudit);
+      },
+      (error: unknown) => setLoad({ scope, state: "failed", error }),
     );
-  }, [api, scope]);
+  }, [api, scope, badScope, setAudit]);
+  useEffect(reload, [reload]);
+
+  /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
+  const retryAudit = useCallback(() => {
+    setAudit({ state: "loading" });
+    void readAudit(api, scope).then(setAudit);
+  }, [api, scope, setAudit]);
 
   /** Confirm first; then run, show a refusal as its own notice, and reload. */
   const ask = (request: ConfirmRequest) =>
@@ -275,6 +290,14 @@ export function ScopeMembersScreen({
           ))}
         </Table.Body>
       </Table>
+      {audit.state === "loading" && (
+        <section aria-label="Audit trail" data-testid="scope-members-audit">
+          <h3 className="text-sm font-semibold">Audit trail</h3>
+          <p className="text-sm" role="status">
+            Loading the audit trail…
+          </p>
+        </section>
+      )}
       {audit.state === "failed" && (
         <section aria-label="Audit trail" data-testid="scope-members-audit">
           <h3 className="text-sm font-semibold">Audit trail</h3>
