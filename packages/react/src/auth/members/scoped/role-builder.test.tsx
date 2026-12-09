@@ -73,6 +73,7 @@ function fakeApi(me: Me | Error, roles = ROLES): ScopeMembersApi {
     changeRole: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),
+    accept: vi.fn(),
     roleVersions: vi.fn(async () => [
       role("picker", "member", [], 1),
       role("picker", "member", ["app.picking.write"], 2),

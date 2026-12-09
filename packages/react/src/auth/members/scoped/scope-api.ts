@@ -68,6 +68,9 @@ const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
   last_owner: "This is the last owner. Make someone else an owner first.",
   invite_exists: "This person already has an open invitation.",
   not_member: "This person is not a member here.",
+  invite_expired:
+    "This invitation has ended. Ask an admin to invite you again.",
+  already_member: "You are already a member here.",
   unknown_env:
     "This page did not say which environment to use. Contact your platform team.",
   env_mismatch: "You are signed in to another environment. Sign in again here.",
@@ -106,6 +109,9 @@ export interface ScopeMembersApi {
     status: "active" | "suspended",
   ): Promise<Membership>;
   remove(scope: ScopeId, sub: string): Promise<void>;
+  /** The signed-in person makes THEIR OWN invitation to this scope active (the invite is the
+   *  grant: no capability, no step-up). 404 not_member: no open invitation; 410 invite_expired. */
+  accept(scope: ScopeId): Promise<Membership>;
   /** Every saved version of one role, newest first as the server gives them. */
   roleVersions(scope: ScopeId, name: string): Promise<RoleDefinition[]>;
   /** Creates (`expected_version` 0) or changes a role; the answer is the new version. */
@@ -221,6 +227,8 @@ export function scopeMembersApi(
         `${memberPath(scope, sub)}/${status === "suspended" ? "suspend" : "resume"}`,
       ),
     remove: (scope, sub) => send<void>("DELETE", memberPath(scope, sub)),
+    accept: (scope) =>
+      send<Membership>("POST", scopePath(scope, "/invites/accept")),
     async roleVersions(scope, name) {
       const data = await send<{ versions: RoleDefinition[] }>(
         "GET",

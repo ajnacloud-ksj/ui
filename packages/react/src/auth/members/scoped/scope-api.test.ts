@@ -121,6 +121,46 @@ describe("scopeMembersApi", () => {
     ]);
   });
 
+  it("accepts the caller's own invitation with a POST and the CSRF value (ui #68)", async () => {
+    const fetch = fakeFetch(200, {
+      scope: "app:acme:pm",
+      sub: "me",
+      status: "active",
+    });
+    await scopeMembersApi({
+      env: "dev",
+      apiBase: "/api",
+      fetch,
+      csrf: () => "c1",
+    }).accept("app:acme:pm");
+    expect(fetch.mock.calls[0][0]).toBe(
+      "/api/v1/scopes/app%3Aacme%3Apm/invites/accept?env=dev",
+    );
+    const init = fetch.mock.calls[0][1];
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["X-Ajna-CSRF"]).toBe("c1");
+  });
+
+  it.each([
+    [
+      "invite_expired",
+      410,
+      "This invitation has ended. Ask an admin to invite you again.",
+    ],
+    ["already_member", 409, "You are already a member here."],
+  ])("names the accept's %s answer", async (code, status, text) => {
+    const error = await scopeMembersApi({
+      env: "dev",
+      apiBase: "",
+      fetch: fakeFetch(status, { code }),
+      csrf: () => "c1",
+    })
+      .accept("app:acme:pm")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ScopeMembersError);
+    expect(scopeMembersErrorMessage(error)).toBe(text);
+  });
+
   it("refuses a write with no CSRF value and sends nothing", async () => {
     const fetch = fakeFetch(200, {});
     const api = scopeMembersApi({

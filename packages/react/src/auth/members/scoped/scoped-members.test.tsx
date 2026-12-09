@@ -34,6 +34,7 @@ function fakeApi(scopes: ScopeEntry[] | Error): ScopeMembersApi {
     changeRole: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),
+    accept: vi.fn(),
     roleVersions: vi.fn(),
     putRole: vi.fn(),
     capabilityMenu: vi.fn(),
@@ -61,6 +62,23 @@ describe("ScopedMembers: the scope id comes only from the API", () => {
     );
     await screen.findByTestId("scope-members-no-permission");
     expect(api.me).toHaveBeenCalledWith("app:acme:pharma_qr");
+  });
+
+  it("gives an app's screen its parent ORG scope from the same list (ui #68)", async () => {
+    const api = fakeApi(SCOPES);
+    api.me = vi.fn(async (scope: string) => {
+      if (scope === "app:acme:pharma_qr")
+        throw new ScopeMembersError("not_member", 404);
+      return { scope, role_name: "viewer", capabilities: [] };
+    });
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "app", org: "acme", app: "pharma-qr" }}
+      />,
+    );
+    await screen.findByTestId("scope-members-not-member");
+    expect(api.me).toHaveBeenCalledWith("org:acme");
   });
 
   it("opens the platform by its fixed id, with NO scope lookup (never an empty org)", async () => {

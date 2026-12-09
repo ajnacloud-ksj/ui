@@ -88,11 +88,18 @@ function OrgScopedMembers({
         description={`You cannot open the members of ${describe(place)}, or it does not exist.`}
       />
     );
+  // An app's parent org scope, from the same list (ui #68): an org owner or admin manages the
+  // app's members through the org. Never built here: absent from the list, nothing is read.
+  const orgScope =
+    place.kind === "app"
+      ? pickScope(load.scopes, { kind: "org", org })?.scope
+      : undefined;
   return (
     <ScopeMembersScreen
       api={api}
       scope={entry.scope}
       label={entry.label}
+      orgScope={orgScope}
       nowSeconds={nowSeconds}
     />
   );
