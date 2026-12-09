@@ -37,6 +37,13 @@ export interface ScopeMembersScreenProps {
   scope: ScopeId;
   /** The scope's name for a person, as `GET /v1/scopes` gave it. */
   label: string;
+  /** An APP scope's parent org scope, as `GET /v1/scopes` gave it. An org owner or admin manages
+   *  the app's members through the org (the cockpit's require_member_admin accepts the org grant):
+   *  the app's own /me stays 404 not_member for them, so the screen reads the org's /me. */
+  orgScope?: ScopeId;
+  /** Where "Open <app>" goes after the person accepts their invitation (default: the host's
+   *  home, which lists the app's tile once the membership is active). */
+  openHref?: string;
   /** The clock in epoch seconds; a prop so tests can set it. */
   nowSeconds?: () => number;
 }
@@ -50,6 +57,8 @@ type AuditState =
 
 interface Loaded {
   me: Me;
+  /** The caller manages these members through the parent org; they are not a member here. */
+  viaOrg: boolean;
   members: Membership[] | null;
   roles: RoleDefinition[] | null;
   audit: AuditState;
@@ -68,8 +77,60 @@ type Load =
   | { scope: ScopeId; state: "failed"; error: unknown }
   | { scope: ScopeId; state: "ready"; data: Loaded };
 
-async function loadScope(api: ScopeMembersApi, scope: ScopeId) {
-  const me = await api.me(scope);
+/** What an org grant may do in its apps' member lists (the cockpit's gates.org_member_admin
+ *  family); anything else the org grant holds (audit, settings) is not used here. */
+const VIA_ORG_CAPABILITIES = new Set([
+  "members.read",
+  "members.invite",
+  "members.role.assign",
+  "members.suspend",
+  "members.remove",
+]);
+
+/** The caller's answer for this scope: their own, or (for an app scope whose own answer is
+ *  not_member) the org's, when the org grant lets them read the app's members. The org's role
+ *  name is the actor's role here: org owner → the app owner's ceiling, org admin → the app
+ *  admin's (cockpit service._org_ceiling); the roles offered come from the app's own list. */
+async function readMe(
+  api: ScopeMembersApi,
+  scope: ScopeId,
+  orgScope: ScopeId | undefined,
+): Promise<{ me: Me; viaOrg: boolean }> {
+  try {
+    return { me: await api.me(scope), viaOrg: false };
+  } catch (error) {
+    const notMember =
+      error instanceof ScopeMembersError && error.code === "not_member";
+    if (!orgScope || !notMember) throw error;
+    const org = await api.me(orgScope).catch(() => null);
+    if (!org || !can(org, "members.read")) throw error;
+    return {
+      me: {
+        scope,
+        role_name: org.role_name,
+        capabilities: org.capabilities.filter((c) =>
+          VIA_ORG_CAPABILITIES.has(c),
+        ),
+        step_up_until: org.step_up_until,
+      },
+      viaOrg: true,
+    };
+  }
+}
+
+/** The sentence for a refused accept: the not-member answer means "no open invitation" here. */
+function acceptMessage(error: unknown): string {
+  if (error instanceof ScopeMembersError && error.code === "not_member")
+    return "You have no open invitation here.";
+  return scopeMembersErrorMessage(error);
+}
+
+async function loadScope(
+  api: ScopeMembersApi,
+  scope: ScopeId,
+  orgScope: ScopeId | undefined,
+) {
+  const { me, viaOrg } = await readMe(api, scope, orgScope);
   const readMembers = can(me, "members.read");
   // The audit read is NOT awaited here: the members and roles show as soon as THEY answer,
   // and the audit panel fills in later (or says it could not load) on its own.
@@ -80,7 +141,7 @@ async function loadScope(api: ScopeMembersApi, scope: ScopeId) {
   const audit: AuditState = can(me, "audit.read")
     ? { state: "loading" }
     : { state: "none" };
-  return { me, members, roles, audit };
+  return { me, viaOrg, members, roles, audit };
 }
 
 function scopeProblem(scope: ScopeId): string | null {
@@ -100,6 +161,8 @@ export function ScopeMembersScreen({
   api,
   scope,
   label,
+  orgScope,
+  openHref = "/",
   nowSeconds = systemClock,
 }: ScopeMembersScreenProps) {
   const badScope = scopeProblem(scope);
@@ -107,6 +170,7 @@ export function ScopeMembersScreen({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const now = useClock(nowSeconds);
 
   /** Put one audit answer into the screen, if the screen still shows this scope. */
@@ -122,7 +186,7 @@ export function ScopeMembersScreen({
 
   const reload = useCallback(() => {
     if (badScope) return;
-    loadScope(api, scope).then(
+    loadScope(api, scope, orgScope).then(
       (data) => {
         setLoad({ scope, state: "ready", data });
         // The audit trail is read once, after the screen shows (never retried by itself).
@@ -131,7 +195,7 @@ export function ScopeMembersScreen({
       },
       (error: unknown) => setLoad({ scope, state: "failed", error }),
     );
-  }, [api, scope, badScope, setAudit]);
+  }, [api, scope, orgScope, badScope, setAudit]);
   useEffect(reload, [reload]);
 
   /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
@@ -155,6 +219,42 @@ export function ScopeMembersScreen({
       },
     });
 
+  /** Accept the caller's own invitation here; any refusal is its own notice. */
+  const accept = () =>
+    api.accept(scope).then(
+      () => {
+        setNotice(null);
+        setAccepted(true);
+        reload();
+      },
+      (error: unknown) => setNotice(acceptMessage(error)),
+    );
+  const acceptButton = (
+    <Button
+      variant="outline"
+      onClick={() => void accept()}
+      data-testid="scope-members-accept"
+    >
+      Accept the invitation
+    </Button>
+  );
+  /** For an invited colleague this page is the first screen: after the accept, say where to go. */
+  const acceptedBanner = accepted && (
+    <div className="space-y-2" data-testid="scope-members-accepted">
+      <Banner variant="neutral" title={`You are now a member of ${label}.`} />
+      <a className="text-sm font-medium underline" href={openHref}>
+        {`Open ${label}`}
+      </a>
+    </div>
+  );
+  const noticeBanner = notice && (
+    <Banner
+      variant="destructive"
+      data-testid="scope-members-notice"
+      title={notice}
+    />
+  );
+
   const title = `Members: ${label}`;
   if (badScope)
     return (
@@ -165,19 +265,25 @@ export function ScopeMembersScreen({
         description={badScope}
       />
     );
-  if (!load || load.scope !== scope) return <p>Loading members…</p>;
+  if (!load || load.scope !== scope)
+    return accepted ? <>{acceptedBanner}</> : <p>Loading members…</p>;
   if (
     load.state === "failed" &&
     load.error instanceof ScopeMembersError &&
     load.error.code === "not_member"
   )
     return (
-      <Banner
-        variant="neutral"
-        data-testid="scope-members-not-member"
-        title={title}
-        description={`You are not a member of ${label}.`}
-      />
+      <section className="space-y-3" aria-label="Members">
+        {acceptedBanner}
+        <Banner
+          variant="neutral"
+          data-testid="scope-members-not-member"
+          title={title}
+          description={`You are not a member of ${label}.`}
+        />
+        {acceptButton}
+        {noticeBanner}
+      </section>
     );
   if (load.state === "failed")
     return (
@@ -189,7 +295,7 @@ export function ScopeMembersScreen({
       />
     );
 
-  const { me, members, roles, audit } = load.data;
+  const { me, viaOrg, members, roles, audit } = load.data;
   if (!members || !roles)
     return (
       <Banner
@@ -218,6 +324,7 @@ export function ScopeMembersScreen({
 
   return (
     <section className="space-y-4" aria-label="Members">
+      {acceptedBanner}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
         {can(me, "members.invite") && (
@@ -230,6 +337,17 @@ export function ScopeMembersScreen({
           </Button>
         )}
       </header>
+      {viaOrg && (
+        <div className="space-y-2">
+          <Banner
+            variant="neutral"
+            data-testid="scope-members-via-org"
+            title={`You manage the members of ${label} through the organisation.`}
+            description={`You are not a member of ${label} yourself. To use it, invite yourself with a role, then accept the invitation.`}
+          />
+          {acceptButton}
+        </div>
+      )}
       {!actorRole && (
         <Banner
           variant="destructive"

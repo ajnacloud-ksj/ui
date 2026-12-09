@@ -90,6 +90,9 @@ const MESSAGES: Record<
   last_owner: "This is the last owner. Make someone else an owner first.",
   invite_exists: "This person already has an open invitation.",
   not_member: "This person is not a member here.",
+  invite_expired:
+    "This invitation has ended. Ask an admin to invite you again.",
+  already_member: "You are already a member here.",
   unknown_env:
     "This page did not say which environment to use. Contact your platform team.",
   env_mismatch: "You are signed in to another environment. Sign in again here.",

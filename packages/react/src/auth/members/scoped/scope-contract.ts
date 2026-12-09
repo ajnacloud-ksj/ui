@@ -92,6 +92,8 @@ export const SCOPE_ERROR_CODES = [
   "last_owner",
   "invite_exists",
   "not_member",
+  "invite_expired",
+  "already_member",
   "base_role_read_only",
   "unknown_env",
   "env_mismatch",

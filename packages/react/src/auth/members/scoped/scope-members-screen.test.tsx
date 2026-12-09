@@ -84,6 +84,7 @@ function fakeApi(
     changeRole: vi.fn(async () => member("ana", "admin")),
     setStatus: vi.fn(async () => member("ana", "member", "suspended")),
     remove: vi.fn(async () => undefined),
+    accept: vi.fn(),
     roleVersions: vi.fn(),
     putRole: vi.fn(),
     capabilityMenu: vi.fn(),
