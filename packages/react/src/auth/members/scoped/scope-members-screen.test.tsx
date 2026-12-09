@@ -120,6 +120,54 @@ async function confirm() {
   await userEvent.click(await screen.findByTestId("scope-members-confirm-ok"));
 }
 
+describe("a failed audit read stays in its own panel", () => {
+  it("shows the members and roles when only the audit read fails, with a named notice and Try again in the audit panel", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.audit).mockRejectedValueOnce(
+      new ScopeMembersError("unexpected", 503),
+    );
+    await show(api);
+    expect(byId("scope-members-error")).toBeNull();
+    expect(screen.getByText("ana@example.test")).toBeTruthy();
+    const panel = byId("scope-members-audit");
+    expect(panel?.textContent).toContain("The audit trail could not load.");
+    expect(byId("scope-members-audit-retry")).not.toBeNull();
+  });
+
+  it("Try again reads the audit trail once more and shows it", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.audit).mockRejectedValueOnce(new Error("timeout"));
+    await show(api);
+    expect(api.audit).toHaveBeenCalledTimes(1);
+    await userEvent.click(button("scope-members-audit-retry"));
+    await waitFor(() =>
+      expect(byId("scope-members-audit")?.textContent).toContain(
+        "member.role.change",
+      ),
+    );
+    expect(api.audit).toHaveBeenCalledTimes(2);
+    expect(api.members).toHaveBeenCalledTimes(1);
+    expect(byId("scope-members-audit-retry")).toBeNull();
+  });
+
+  it("never retries the audit read by itself", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.audit).mockRejectedValue(new Error("timeout"));
+    await show(api);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed members read still fails the screen", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.members).mockRejectedValueOnce(
+      new ScopeMembersError("unexpected", 503),
+    );
+    await show(api);
+    expect(byId("scope-members-error")).not.toBeNull();
+  });
+});
+
 describe("what can() shows", () => {
   it("lists the members and the audit trail for a person with the capabilities", async () => {
     await show(fakeApi(ADMIN));

@@ -41,11 +41,23 @@ export interface ScopeMembersScreenProps {
   nowSeconds?: () => number;
 }
 
+/** The audit panel's own state: a failed audit read never fails the Members screen. */
+type AuditState =
+  { state: "none" } | { state: "ready"; page: AuditPage } | { state: "failed" };
+
 interface Loaded {
   me: Me;
   members: Membership[] | null;
   roles: RoleDefinition[] | null;
-  audit: AuditPage | null;
+  audit: AuditState;
+}
+
+/** Read the audit trail once; a failure is the panel's "failed" state (no retry by itself). */
+function readAudit(api: ScopeMembersApi, scope: ScopeId): Promise<AuditState> {
+  return api.audit(scope).then(
+    (page): AuditState => ({ state: "ready", page }),
+    (): AuditState => ({ state: "failed" }),
+  );
 }
 
 /** The answer for one scope; an answer for another scope means loading. */
@@ -56,10 +68,13 @@ type Load =
 async function loadScope(api: ScopeMembersApi, scope: ScopeId) {
   const me = await api.me(scope);
   const readMembers = can(me, "members.read");
+  // The audit read is separate: it may be slow or fail on its own (its panel says so).
   const [members, roles, audit] = await Promise.all([
     readMembers ? api.members(scope) : null,
     readMembers ? api.roles(scope) : null,
-    can(me, "audit.read") ? api.audit(scope) : null,
+    can(me, "audit.read")
+      ? readAudit(api, scope)
+      : Promise.resolve<AuditState>({ state: "none" }),
   ]);
   return { me, members, roles, audit };
 }
@@ -98,6 +113,17 @@ export function ScopeMembersScreen({
     );
   }, [api, scope, badScope]);
   useEffect(reload, [reload]);
+
+  /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
+  const retryAudit = useCallback(() => {
+    void readAudit(api, scope).then((audit) =>
+      setLoad((current) =>
+        current && current.scope === scope && current.state === "ready"
+          ? { ...current, data: { ...current.data, audit } }
+          : current,
+      ),
+    );
+  }, [api, scope]);
 
   /** Confirm first; then run, show a refusal as its own notice, and reload. */
   const ask = (request: ConfirmRequest) =>
@@ -249,11 +275,25 @@ export function ScopeMembersScreen({
           ))}
         </Table.Body>
       </Table>
-      {audit && (
+      {audit.state === "failed" && (
+        <section aria-label="Audit trail" data-testid="scope-members-audit">
+          <h3 className="text-sm font-semibold">Audit trail</h3>
+          <p className="text-sm">The audit trail could not load.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="scope-members-audit-retry"
+            onClick={retryAudit}
+          >
+            Try again
+          </Button>
+        </section>
+      )}
+      {audit.state === "ready" && (
         <section aria-label="Audit trail" data-testid="scope-members-audit">
           <h3 className="text-sm font-semibold">Audit trail</h3>
           <ul className="text-sm">
-            {audit.entries.map((e, i) => (
+            {audit.page.entries.map((e, i) => (
               <li key={`${e.at}-${i}`}>
                 {e.at} · {e.actor} · {e.action}
                 {e.target ? ` · ${e.target}` : ""}
