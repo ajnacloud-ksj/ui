@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
@@ -41,6 +41,12 @@ export interface ScopeMembersScreenProps {
    *  the app's members through the org (the cockpit's require_member_admin accepts the org grant):
    *  the app's own /me stays 404 not_member for them, so the screen reads the org's /me. */
   orgScope?: ScopeId;
+  /** The /me answers the host already read in THIS page load (e.g. the portal's org access
+   *  gate holds the org's). The screen uses an answer for its scope id instead of reading it
+   *  again, so each scope's /me is read once per load. Pass only answers from the current load:
+   *  never stored, never kept across a navigation or a sign-in change. Without it the screen
+   *  reads each /me itself, once. */
+  knownMe?: readonly Me[];
   /** Where "Open <app>" goes after the person accepts their invitation (default: the host's
    *  home, which lists the app's tile once the membership is active). */
   openHref?: string;
@@ -91,18 +97,35 @@ const VIA_ORG_CAPABILITIES = new Set([
  *  not_member) the org's, when the org grant lets them read the app's members. The org's role
  *  name is the actor's role here: org owner → the app owner's ceiling, org admin → the app
  *  admin's (cockpit service._org_ceiling); the roles offered come from the app's own list. */
+/** One answer per scope: the host's for this load if it gave one (and ``fresh`` is false),
+ *  else ONE read. ``fresh``: the screen's own scope changed here (an accept, a role change,
+ *  suspend or remove), so its answer is read again; the server decides every action anyway,
+ *  this keeps the buttons from outliving the permission (display only). */
+function answerFor(
+  api: ScopeMembersApi,
+  scope: ScopeId,
+  known: readonly Me[] | undefined,
+  fresh: boolean,
+): Promise<Me> {
+  const given = fresh ? undefined : known?.find((m) => m.scope === scope);
+  return given ? Promise.resolve(given) : api.me(scope);
+}
+
 async function readMe(
   api: ScopeMembersApi,
   scope: ScopeId,
   orgScope: ScopeId | undefined,
+  known: readonly Me[] | undefined,
+  fresh: boolean,
 ): Promise<{ me: Me; viaOrg: boolean }> {
   try {
-    return { me: await api.me(scope), viaOrg: false };
+    return { me: await answerFor(api, scope, known, fresh), viaOrg: false };
   } catch (error) {
     const notMember =
       error instanceof ScopeMembersError && error.code === "not_member";
     if (!orgScope || !notMember) throw error;
-    const org = await api.me(orgScope).catch(() => null);
+    // The org answer does not change with a change in the app scope: the host's stays valid.
+    const org = await answerFor(api, orgScope, known, false).catch(() => null);
     if (!org || !can(org, "members.read")) throw error;
     return {
       me: {
@@ -125,12 +148,18 @@ function acceptMessage(error: unknown): string {
   return scopeMembersErrorMessage(error);
 }
 
+/** ``kept``: the caller's answer is unchanged (after an invite), so only the lists are read. */
 async function loadScope(
   api: ScopeMembersApi,
   scope: ScopeId,
   orgScope: ScopeId | undefined,
+  known: readonly Me[] | undefined,
+  after: "load" | "fresh" | { me: Me; viaOrg: boolean },
 ) {
-  const { me, viaOrg } = await readMe(api, scope, orgScope);
+  const { me, viaOrg } =
+    typeof after === "object"
+      ? after
+      : await readMe(api, scope, orgScope, known, after === "fresh");
   const readMembers = can(me, "members.read");
   // The audit read is NOT awaited here: the members and roles show as soon as THEY answer,
   // and the audit panel fills in later (or says it could not load) on its own.
@@ -162,6 +191,7 @@ export function ScopeMembersScreen({
   scope,
   label,
   orgScope,
+  knownMe,
   openHref = "/",
   nowSeconds = systemClock,
 }: ScopeMembersScreenProps) {
@@ -184,19 +214,39 @@ export function ScopeMembersScreen({
     [scope],
   );
 
-  const reload = useCallback(() => {
-    if (badScope) return;
-    loadScope(api, scope, orgScope).then(
-      (data) => {
-        setLoad({ scope, state: "ready", data });
-        // The audit trail is read once, after the screen shows (never retried by itself).
-        if (data.audit.state === "loading")
-          void readAudit(api, scope).then(setAudit);
-      },
-      (error: unknown) => setLoad({ scope, state: "failed", error }),
-    );
-  }, [api, scope, orgScope, badScope, setAudit]);
-  useEffect(reload, [reload]);
+  /** "load": the first read (the host's answers apply); "fresh": this scope's /me again;
+   *  "members": the caller's answer is kept, only the lists are read again. */
+  /** The caller's answer of this load, for the reload after an invite (it does not change). */
+  const answerRef = useRef<{ scope: ScopeId; me: Me; viaOrg: boolean } | null>(
+    null,
+  );
+  const reload = useCallback(
+    (how: "load" | "fresh" | "members" = "load") => {
+      if (badScope) return;
+      const current =
+        answerRef.current?.scope === scope ? answerRef.current : null;
+      const after =
+        how === "members" && current
+          ? { me: current.me, viaOrg: current.viaOrg }
+          : how === "members"
+            ? "fresh"
+            : how;
+      loadScope(api, scope, orgScope, knownMe, after).then(
+        (data) => {
+          answerRef.current = { scope, me: data.me, viaOrg: data.viaOrg };
+          setLoad({ scope, state: "ready", data });
+          // The audit trail is read once, after the screen shows (never retried by itself).
+          if (data.audit.state === "loading")
+            void readAudit(api, scope).then(setAudit);
+        },
+        (error: unknown) => setLoad({ scope, state: "failed", error }),
+      );
+    },
+    [api, scope, orgScope, knownMe, badScope, setAudit],
+  );
+  // The first read of this load only (a later knownMe from the host does not re-run it).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => reload("load"), [api, scope, orgScope, badScope]);
 
   /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
   const retryAudit = useCallback(() => {
@@ -215,7 +265,7 @@ export function ScopeMembersScreen({
         } catch (error) {
           setNotice(scopeMembersErrorMessage(error));
         }
-        reload();
+        reload(request.keepsMe ? "members" : "fresh");
       },
     });
 
@@ -225,7 +275,7 @@ export function ScopeMembersScreen({
       () => {
         setNotice(null);
         setAccepted(true);
-        reload();
+        reload("fresh");
       },
       (error: unknown) => setNotice(acceptMessage(error)),
     );
@@ -319,6 +369,7 @@ export function ScopeMembersScreen({
       title: "Invite a person",
       description: `${input.email} is invited as ${input.role_name}. The invitation ends after ${input.expires_in_days} day(s).`,
       confirmText: "Invite",
+      keepsMe: true,
       run: async () => {
         await api.invite(scope, input);
       },
