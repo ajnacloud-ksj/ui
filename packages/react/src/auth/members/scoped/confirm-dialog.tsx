@@ -17,6 +17,10 @@ export interface ConfirmRequest {
   confirmText: string;
   destructive?: boolean;
   run: () => Promise<void>;
+  /** The change cannot alter the caller's own answer (an invite): afterwards only the members
+   *  are read again. Without it the caller's own /me here is read again too (a role change,
+   *  suspend or remove may be the caller's own). */
+  keepsMe?: boolean;
 }
 
 interface ConfirmDialogProps {
