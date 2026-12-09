@@ -85,6 +85,7 @@ export type {
   BaseRole,
   Capability,
   InviteInput,
+  KnownAnswer as ScopeKnownAnswer,
   Me as ScopeMe,
   Membership,
   MemberStatus as ScopeMemberStatus,
