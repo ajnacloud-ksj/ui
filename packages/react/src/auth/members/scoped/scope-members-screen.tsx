@@ -281,6 +281,9 @@ export function ScopeMembersScreen({
           title={title}
           description={`You are not a member of ${label}.`}
         />
+        <p className="text-sm" data-testid="scope-members-accept-hint">
+          {`If you have been invited to ${label}, press Accept the invitation to start.`}
+        </p>
         {acceptButton}
         {noticeBanner}
       </section>

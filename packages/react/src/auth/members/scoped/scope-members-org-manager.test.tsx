@@ -213,6 +213,10 @@ describe("the invited colleague's first screen (no org capability at all)", () =
     const api = plain();
     await show(api);
     expect(byId("scope-members-accept")).toBeTruthy();
+    // The new-account mail cannot say it (its text is fixed in the SDK): the page says it.
+    expect(byId("scope-members-accept-hint")?.textContent).toBe(
+      "If you have been invited to Plant Manager, press Accept the invitation to start.",
+    );
     expect(api.members).not.toHaveBeenCalled();
   });
 
