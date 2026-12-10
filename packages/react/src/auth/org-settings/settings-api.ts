@@ -129,7 +129,8 @@ export interface OrgSettingsApi {
   ): Promise<OrgSettings>;
   /** Sends the image to the platform API, which stores it and saves it as the org's logo. */
   uploadLogo(scope: ScopeId, file: File): Promise<LogoSaved>;
-  audit(scope: ScopeId): Promise<AuditPage>;
+  /** One page of the org's activity; `cursor` is the `next` of the page before. */
+  audit(scope: ScopeId, cursor?: string): Promise<AuditPage>;
 }
 
 export interface OrgSettingsApiOptions extends PlatformClientOptions {
@@ -169,6 +170,13 @@ export function orgSettingsApi(options: OrgSettingsApiOptions): OrgSettingsApi {
       if (refused) throw refused;
       return send<LogoSaved>("PUT", path(scope, "/settings/logo"), file);
     },
-    audit: (scope) => send<AuditPage>("GET", path(scope, "/audit")),
+    audit: (scope, cursor) =>
+      send<AuditPage>(
+        "GET",
+        path(
+          scope,
+          `/audit${cursor ? `?${new URLSearchParams({ cursor }).toString()}` : ""}`,
+        ),
+      ),
   };
 }
