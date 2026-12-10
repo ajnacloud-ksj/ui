@@ -1,0 +1,55 @@
+---
+title: Scoped members
+description: "The organisation's and each app's Members page: who is a member, their role and status, the changes in words, and the actions in one menu."
+---
+
+import {
+  ScopedMembersAppExample,
+  ScopedMembersOrgExample,
+} from "@/examples/members/scoped-members-example";
+
+## The organisation's page
+
+<ComponentPreview>
+  <ScopedMembersOrgExample />
+</ComponentPreview>
+
+## An app's page
+
+<ComponentPreview>
+  <ScopedMembersAppExample />
+</ComponentPreview>
+
+<include>../../../examples/members/scoped-members-example.tsx</include>
+
+## Usage
+
+Import `ScopedMembers` from `@ajnacloud/ui/members`. Give it the place: `{ kind: "org", org }`, `{ kind: "app", org, app }` or `{ kind: "platform" }`. The scope ids come from `GET /v1/scopes`; the host never builds one.
+
+```tsx
+import { ScopedMembers, scopeMembersApi } from "@ajnacloud/ui/members";
+
+<ScopedMembers
+  api={scopeMembersApi()}
+  place={{ kind: "app", org: "acme", app: "plant-manager" }}
+  breadcrumb={<AppsTrail />}
+  media={<AppIcon />}
+/>;
+```
+
+The page shows its own title (a level 1 heading). Do not add a second page title around it.
+
+## What it does
+
+- **Title** from the place: "Members of Acme Nurseries" or "Members of Plant Manager", with the host's `breadcrumb` and `media`.
+- **Tabs:** "Members" with the count, and "Activity". The activity is read when its tab opens, once.
+- **Filters:** search by name or email, Role and Status. On the organisation's page, **App** shows one scope at a time: the organisation's own members, or one app's. The page never reads each app by itself.
+- **Rows:** the person, the role, the status (with "Invitation ends in 6 days"), and when and by whom they were added. "Added automatically (organisation owner)" shows only when the record says so.
+- **Actions** in one menu per person: the role, Suspend access or Resume access, and Remove. Each asks first.
+- **Phone:** each row is a card, and the filters open in a sheet.
+
+## Accessibility
+
+- The actions menu is named for the person ("Actions for sam@acme.example").
+- On a phone, each card cell says what it is to a screen reader ("Role: Member").
+- The activity icons are decoration; each sentence says the change in words.

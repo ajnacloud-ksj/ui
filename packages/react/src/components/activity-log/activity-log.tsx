@@ -7,7 +7,7 @@ import { Button } from "@/components/button";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/utils";
 
-import { dayKey, dayLabel, timeLabel } from "./days";
+import { dayKey, dayLabel, fullLabel, timeLabel } from "./days";
 
 export interface ActivityDetail {
   label: string;
@@ -29,7 +29,23 @@ export interface ActivityItem {
   ids?: readonly string[];
   /** Only when the source records refusals or failures: "denied" and "error" are marked. */
   outcome?: "ok" | "denied" | "error";
+  /** A small picture of the kind of change (decoration: the sentence says it in words). */
+  icon?: ReactNode;
+  /** The colour of the icon's circle. */
+  tone?: ActivityTone;
 }
+
+export type ActivityTone =
+  "neutral" | "accent" | "info" | "success" | "warning" | "danger";
+
+const TONE: Record<ActivityTone, string> = {
+  neutral: "bg-ajna-muted text-ajna-muted-foreground",
+  accent: "bg-ajna-primary/10 text-ajna-primary",
+  info: "bg-ajna-info-tint text-ajna-info",
+  success: "bg-ajna-success-tint text-ajna-success",
+  warning: "bg-ajna-warning-tint text-ajna-warning",
+  danger: "bg-ajna-destructive-tint text-ajna-destructive-text",
+};
 
 export interface ActivityLogProps {
   /** The region's name, for example "Activity". */
@@ -67,46 +83,58 @@ function Entry({
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const hasDetails = Boolean(item.details?.length || item.ids?.length);
   const at = new Date(item.at);
+  const tone = item.tone ?? "neutral";
   return (
-    <li
-      className={cn(
-        "flex flex-col gap-1.5 py-3",
-        !first && "border-t border-ajna-border",
-      )}
-    >
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-        {/* flex 1 1 24rem: on a narrow screen the sentence takes its own line, and the
-            place, time and Details wrap below it (a flex-1 class would set the basis to 0). */}
-        <p
-          className="m-0 min-w-0 leading-relaxed"
-          style={{ flex: "1 1 24rem" }}
+    <li className={cn("py-3", !first && "border-t border-ajna-border")}>
+      {/* A fixed grid: the icon, the sentence (it wraps in its own column), and one group
+          with the place, the time and Details. On a phone the group goes under the sentence. */}
+      <div className="grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 sm:grid-cols-[2rem_minmax(0,1fr)_auto]">
+        <span
+          aria-hidden="true"
+          data-slot="activity-icon"
+          data-tone={tone}
+          className={cn(
+            "flex size-8 items-center justify-center rounded-full text-sm font-semibold [&>svg]:size-4",
+            TONE[tone],
+          )}
         >
+          {item.icon}
+        </span>
+        <p className="m-0 min-w-0 self-center leading-relaxed">
           {item.sentence}
         </p>
-        {item.outcome && item.outcome !== "ok" && (
-          <Badge variant="destructive">{OUTCOME_LABEL[item.outcome]}</Badge>
-        )}
-        {item.where && (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-ajna-sm border border-ajna-border bg-ajna-muted px-2 py-0.5 text-xs">
-            {item.where.color && (
+        <div
+          data-slot="activity-meta"
+          className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:col-start-3 sm:flex-nowrap sm:justify-end"
+        >
+          {item.outcome && item.outcome !== "ok" && (
+            <Badge variant="destructive">{OUTCOME_LABEL[item.outcome]}</Badge>
+          )}
+          {item.where && (
+            <Badge variant="outline">
               <span
                 aria-hidden="true"
-                className="size-2 rounded-[2px]"
-                style={{ background: item.where.color }}
+                data-slot="activity-place-dot"
+                className={cn(
+                  "size-2 rounded-[2px]",
+                  !item.where.color && "bg-ajna-muted-foreground",
+                )}
+                style={
+                  item.where.color
+                    ? { background: item.where.color }
+                    : undefined
+                }
               />
-            )}
-            {item.where.label}
-          </span>
-        )}
-        <time
-          dateTime={item.at}
-          className="whitespace-nowrap text-sm text-ajna-muted-foreground"
-        >
-          {timeLabel(at, now, timeZone)}
-        </time>
-        {hasDetails && (
+              {item.where.label}
+            </Badge>
+          )}
+          <time
+            dateTime={item.at}
+            className="whitespace-nowrap text-sm text-ajna-muted-foreground"
+          >
+            {timeLabel(at, now, timeZone)}
+          </time>
           <Button
             variant="ghost"
             size="sm"
@@ -117,40 +145,44 @@ function Entry({
           >
             {open ? "Hide details" : "Details"}
           </Button>
+        </div>
+        {open && (
+          <dl
+            id={detailsId}
+            className="col-span-full m-0 grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-ajna-base border border-ajna-border bg-ajna-muted p-3 text-sm sm:col-start-2"
+          >
+            {item.details?.map((d) => (
+              <div key={d.label} className="contents">
+                <dt className="text-ajna-muted-foreground">{d.label}</dt>
+                <dd className="m-0">{d.value}</dd>
+              </div>
+            ))}
+            <div className="contents">
+              <dt className="text-ajna-muted-foreground">When</dt>
+              <dd className="m-0">{fullLabel(at, timeZone)}</dd>
+            </div>
+            {item.ids?.length ? (
+              <div className="contents">
+                <dt className="text-ajna-muted-foreground">Reference</dt>
+                <dd className="m-0 flex flex-wrap items-center gap-2">
+                  <span className="text-ajna-muted-foreground">
+                    Ids, for support
+                  </span>
+                  <CopyButton
+                    value={item.ids.join("\n")}
+                    copyLabel="Copy ids"
+                    copiedLabel="Ids copied"
+                    variant="secondary"
+                    size="sm"
+                  >
+                    Copy ids
+                  </CopyButton>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
         )}
       </div>
-      {hasDetails && open && (
-        <dl
-          id={detailsId}
-          className="m-0 grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-ajna-base border border-ajna-border bg-ajna-muted p-3 text-sm"
-        >
-          {item.details?.map((d) => (
-            <div key={d.label} className="contents">
-              <dt className="text-ajna-muted-foreground">{d.label}</dt>
-              <dd className="m-0">{d.value}</dd>
-            </div>
-          ))}
-          {item.ids?.length ? (
-            <div className="contents">
-              <dt className="text-ajna-muted-foreground">Reference</dt>
-              <dd className="m-0 flex items-center gap-2">
-                <span className="text-ajna-muted-foreground">
-                  Ids, for support
-                </span>
-                <CopyButton
-                  value={item.ids.join("\n")}
-                  copyLabel="Copy ids"
-                  copiedLabel="Ids copied"
-                  variant="secondary"
-                  size="sm"
-                >
-                  Copy ids
-                </CopyButton>
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      )}
     </li>
   );
 }

@@ -117,6 +117,23 @@ const options = (id: string) =>
   Array.from((screen.getByTestId(id) as HTMLSelectElement).options)
     .map((o) => o.value)
     .filter(Boolean);
+/** A person's actions are in one menu: open it. */
+async function openMenu(sub: string) {
+  await userEvent.click(button(`scope-member-${sub}-actions`));
+}
+/** A menu item is off by aria-disabled; a button by its disabled property. */
+const off = (id: string) => {
+  const el = screen.getByTestId(id);
+  return (
+    (el as HTMLButtonElement).disabled === true ||
+    el.getAttribute("aria-disabled") === "true" ||
+    el.hasAttribute("data-disabled")
+  );
+};
+/** The audit is in the Activity tab, read when the tab opens. */
+async function openActivity() {
+  await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+}
 async function confirm() {
   await userEvent.click(await screen.findByTestId("scope-members-confirm-ok"));
 }
@@ -130,8 +147,12 @@ describe("a failed audit read stays in its own panel", () => {
     await show(api);
     expect(byId("scope-members-error")).toBeNull();
     expect(screen.getByText("ana@example.test")).toBeTruthy();
-    const panel = byId("scope-members-audit");
-    expect(panel?.textContent).toContain("The audit trail could not load.");
+    await openActivity();
+    await waitFor(() =>
+      expect(byId("scope-members-audit")?.textContent).toContain(
+        "The activity could not load.",
+      ),
+    );
     expect(byId("scope-members-audit-retry")).not.toBeNull();
   });
 
@@ -139,6 +160,8 @@ describe("a failed audit read stays in its own panel", () => {
     const api = fakeApi(ADMIN);
     vi.mocked(api.audit).mockRejectedValueOnce(new Error("timeout"));
     await show(api);
+    await openActivity();
+    await screen.findByTestId("scope-members-audit-retry");
     expect(api.audit).toHaveBeenCalledTimes(1);
     await userEvent.click(button("scope-members-audit-retry"));
     await waitFor(() =>
@@ -155,10 +178,12 @@ describe("a failed audit read stays in its own panel", () => {
     const api = fakeApi(ADMIN);
     vi.mocked(api.audit).mockReturnValue(new Promise(() => {}));
     await show(api);
+    expect(api.audit).not.toHaveBeenCalled();
     expect(screen.getByText("ana@example.test")).toBeTruthy();
+    await openActivity();
     expect(byId("scope-members-error")).toBeNull();
     expect(byId("scope-members-audit")?.textContent).toContain(
-      "Loading the audit trail",
+      "Loading the activity",
     );
   });
 
@@ -174,6 +199,7 @@ describe("a failed audit read stays in its own panel", () => {
     );
     await show(api);
     expect(screen.getByText("ana@example.test")).toBeTruthy();
+    await openActivity();
     finish({
       entries: [
         {
@@ -196,6 +222,7 @@ describe("a failed audit read stays in its own panel", () => {
     const api = fakeApi(ADMIN);
     vi.mocked(api.audit).mockRejectedValue(new Error("timeout"));
     await show(api);
+    await openActivity();
     await new Promise((r) => setTimeout(r, 50));
     expect(api.audit).toHaveBeenCalledTimes(1);
   });
@@ -214,8 +241,11 @@ describe("what can() shows", () => {
   it("lists the members and the audit trail for a person with the capabilities", async () => {
     await show(fakeApi(ADMIN));
     expect(screen.getByText("ana@example.test")).toBeTruthy();
-    expect(byId("scope-members-audit")?.textContent).toContain(
-      "member.role.change",
+    await openActivity();
+    await waitFor(() =>
+      expect(byId("scope-members-audit")?.textContent).toContain(
+        "member.role.change",
+      ),
     );
   });
 
@@ -231,12 +261,11 @@ describe("what can() shows", () => {
     await show(api);
     for (const id of [
       "scope-members-invite",
-      "scope-member-ana-role",
-      "scope-member-ana-suspend",
-      "scope-member-ana-remove",
+      "scope-member-ana-actions",
       "scope-members-audit",
     ])
       expect(byId(id), id).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull();
     expect(api.audit).not.toHaveBeenCalled();
   });
 });
@@ -282,15 +311,11 @@ describe("a member's role, status and removal", () => {
   it("offers only roles up to the actor's own and confirms the change", async () => {
     const api = fakeApi(ADMIN);
     await show(api);
-    expect(options("scope-member-ana-role")).toEqual([
-      "viewer",
-      "member",
-      "admin",
-    ]);
-    await userEvent.selectOptions(
-      screen.getByTestId("scope-member-ana-role"),
-      "admin",
-    );
+    await openMenu("ana");
+    expect(
+      (await screen.findAllByRole("menuitemradio")).map((r) => r.textContent),
+    ).toEqual(["Viewer", "Member", "Admin"]);
+    await userEvent.click(screen.getByTestId("scope-member-ana-role-admin"));
     expect(api.changeRole).not.toHaveBeenCalled();
     await confirm();
     expect(api.changeRole).toHaveBeenCalledWith(SCOPE, "ana", "admin");
@@ -299,9 +324,13 @@ describe("a member's role, status and removal", () => {
   it("confirms a suspend and a removal", async () => {
     const api = fakeApi(ADMIN);
     await show(api);
-    await userEvent.click(button("scope-member-ana-suspend"));
+    await openMenu("ana");
+    await userEvent.click(
+      await screen.findByTestId("scope-member-ana-suspend"),
+    );
     await confirm();
     expect(api.setStatus).toHaveBeenCalledWith(SCOPE, "ana", "suspended");
+    await openMenu("ana");
     await userEvent.click(await screen.findByTestId("scope-member-ana-remove"));
     await confirm();
     expect(api.remove).toHaveBeenCalledWith(SCOPE, "ana");
@@ -309,7 +338,8 @@ describe("a member's role, status and removal", () => {
 
   it("offers resume for a suspended member", async () => {
     await show(fakeApi(ADMIN, [member("bo", "viewer", "suspended")]));
-    expect(byId("scope-member-bo-resume")).not.toBeNull();
+    await openMenu("bo");
+    expect(await screen.findByTestId("scope-member-bo-resume")).toBeTruthy();
     expect(byId("scope-member-bo-suspend")).toBeNull();
   });
 
@@ -319,7 +349,8 @@ describe("a member's role, status and removal", () => {
       new ScopeMembersError("last_owner", 409),
     );
     await show(api);
-    await userEvent.click(button("scope-member-ana-remove"));
+    await openMenu("ana");
+    await userEvent.click(await screen.findByTestId("scope-member-ana-remove"));
     await confirm();
     expect(
       (await screen.findByTestId("scope-members-notice")).textContent,
@@ -335,15 +366,15 @@ describe("explicit states, never a fallback", () => {
     expect(byId("scope-members-contract-problems")?.textContent).toContain(
       "super_admin",
     );
-    expect(byId("scope-member-zed-role")).toBeNull();
-    expect(byId("scope-member-zed-remove")).toBeNull();
+    expect(byId("scope-member-zed-actions")).toBeNull();
+    expect(byId("scope-member-ana-actions")).not.toBeNull();
   });
 
   it("offers no change when the actor's own role is not defined here", async () => {
     await show(fakeApi({ ...ADMIN, role_name: "ghost" }));
     expect(byId("scope-members-actor-role-unknown")).not.toBeNull();
     expect(button("scope-members-invite").disabled).toBe(true);
-    expect(byId("scope-member-ana-remove")).toBeNull();
+    expect(byId("scope-member-ana-actions")).toBeNull();
   });
 
   it("shows the refusal of the scope's answer as its own state", async () => {
@@ -377,25 +408,20 @@ describe("explicit states, never a fallback", () => {
   it("disables every admin action once the step-up window is over", async () => {
     await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
     expect(byId("scope-members-reauth")).not.toBeNull();
-    for (const id of [
-      "scope-members-invite",
-      "scope-member-ana-suspend",
-      "scope-member-ana-remove",
-      "scope-member-ana-role",
-    ])
-      expect(button(id).disabled, id).toBe(true);
+    for (const id of ["scope-members-invite", "scope-member-ana-actions"])
+      expect(off(id), id).toBe(true);
   });
 
   it("disables them when the window ends on its own: a timer, and on focus", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await show(fakeApi({ ...ADMIN, step_up_until: NOW + 10 }));
-    expect(button("scope-member-ana-remove").disabled).toBe(false);
+    expect(off("scope-member-ana-actions")).toBe(false);
     clock = NOW + 11;
     await act(async () => {
       vi.advanceTimersByTime(STEP_UP_TICK_MS);
     });
     expect(byId("scope-members-reauth")).not.toBeNull();
-    expect(button("scope-member-ana-remove").disabled).toBe(true);
+    expect(off("scope-member-ana-actions")).toBe(true);
   });
 
   it("re-checks the window when the window gets focus", async () => {
@@ -404,7 +430,7 @@ describe("explicit states, never a fallback", () => {
     await act(async () => {
       fireEvent.focus(window);
     });
-    expect(button("scope-member-ana-suspend").disabled).toBe(true);
+    expect(off("scope-member-ana-actions")).toBe(true);
   });
 });
 

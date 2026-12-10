@@ -214,7 +214,8 @@ describe("one /me read per scope per load", () => {
     const api = fakeApi(orgOwner, { now: true });
     await show(api, [orgOwner]);
     expect(meCalls(api, APP)).toBe(1);
-    await userEvent.click(screen.getByTestId("scope-member-ana-remove"));
+    await userEvent.click(screen.getByTestId("scope-member-ana-actions"));
+    await userEvent.click(await screen.findByTestId("scope-member-ana-remove"));
     await userEvent.click(
       await screen.findByTestId("scope-members-confirm-ok"),
     );
@@ -235,9 +236,10 @@ describe("one /me read per scope per load", () => {
         nowSeconds={() => NOW}
       />,
     );
-    await screen.findByTestId("scope-member-ana-remove");
+    await screen.findByTestId("scope-member-ana-actions");
     expect(api.me).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId("scope-member-ana-remove"));
+    await userEvent.click(screen.getByTestId("scope-member-ana-actions"));
+    await userEvent.click(await screen.findByTestId("scope-member-ana-remove"));
     await userEvent.click(
       await screen.findByTestId("scope-members-confirm-ok"),
     );

@@ -22,6 +22,8 @@ const items: ActivityItem[] = [
     where: { label: "Plant Manager" },
     details: [{ label: "Role", value: "Viewer to Member" }],
     ids: ["sub-ravi", "sub-meera"],
+    icon: <span>R</span>,
+    tone: "accent",
   },
   {
     id: "c",
@@ -98,9 +100,15 @@ it("names where each change happened", () => {
   expect(screen.getByText("Plant Manager")).toBeTruthy();
 });
 
+function roleChange() {
+  return screen
+    .getByText("ravi@acme.example changed the role of meera@acme.example.")
+    .closest("li") as HTMLElement;
+}
+
 it("opens the details on demand, with the ids to copy", async () => {
   show();
-  const toggle = screen.getByRole("button", { name: "Details" });
+  const toggle = within(roleChange()).getByRole("button", { name: "Details" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("Viewer to Member")).toBeNull();
   await userEvent.click(toggle);
@@ -112,15 +120,20 @@ it("opens the details on demand, with the ids to copy", async () => {
 
 it("lets a sentence take its own line on a narrow screen (never squeezed beside the time)", () => {
   show();
-  const sentence = screen.getByText(
-    "ravi@acme.example invited sam@acme.example as Member.",
-  );
-  expect(sentence.style.flex).toBe("1 1 24rem");
+  // jsdom has no layout: check the grid placement. Under 640 px the meta group sits in the
+  // sentence's column on the next row; from 640 px it takes the third column.
+  const meta = roleChange().querySelector("[data-slot='activity-meta']");
+  expect(meta?.className).toContain("col-start-2");
+  expect(meta?.className).toContain("sm:col-start-3");
+  const grid = meta?.parentElement;
+  expect(grid?.className).toContain("grid-cols-[2rem_minmax(0,1fr)]");
 });
 
 it("names the copy button in visible words", async () => {
   show();
-  await userEvent.click(screen.getByRole("button", { name: "Details" }));
+  await userEvent.click(
+    within(roleChange()).getByRole("button", { name: "Details" }),
+  );
   const label = screen
     .getByRole("button", { name: "Copy ids" })
     .querySelector("[data-ajna-component='copy-button-label']");
@@ -128,9 +141,37 @@ it("names the copy button in visible words", async () => {
   expect(label?.className).not.toContain("sr-only");
 });
 
-it("offers Details only where there is something to show", () => {
+it("offers Details on every entry: at least the full date and time", async () => {
   show();
-  expect(screen.getAllByRole("button", { name: "Details" })).toHaveLength(1);
+  const toggles = screen.getAllByRole("button", { name: "Details" });
+  expect(toggles).toHaveLength(items.length);
+  await userEvent.click(toggles[2]);
+  expect(screen.getByText("When")).toBeTruthy();
+  expect(screen.getByText("Wednesday 9 December 2026, 15:30 UTC")).toBeTruthy();
+});
+
+it("keeps the place, the time and Details in one group at the end of each row", () => {
+  show();
+  const [first] = screen.getAllByRole("listitem");
+  const meta = first.querySelector("[data-slot='activity-meta']");
+  expect(meta?.textContent).toContain("Organisation");
+  expect(meta?.textContent).toContain("11:55 · 5 min ago");
+  expect(meta?.querySelector("button")?.textContent).toBe("Details");
+});
+
+it("shows the place as a badge with a dot", () => {
+  show();
+  const place = screen
+    .getByText("Plant Manager")
+    .closest("[data-ajna-component='badge']");
+  expect(place?.querySelector("[data-slot='activity-place-dot']")).toBeTruthy();
+});
+
+it("draws the kind's icon as decoration, in its tone", () => {
+  show();
+  const icon = screen.getByText("R").closest("[data-slot='activity-icon']");
+  expect(icon?.getAttribute("aria-hidden")).toBe("true");
+  expect(icon?.getAttribute("data-tone")).toBe("accent");
 });
 
 it("shows older entries only when the host has more", async () => {
