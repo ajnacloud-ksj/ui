@@ -82,3 +82,18 @@ export function timeLabel(
     ? `${clock} · ${ago(at, now)}`
     : clock;
 }
+
+/** The full date and time, e.g. "Wednesday 9 December 2026, 15:30 UTC". */
+export function fullLabel(at: Date, timeZone: string | undefined): string {
+  const p = named(at, timeZone, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+  });
+  return `${p.weekday} ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.timeZoneName}`;
+}

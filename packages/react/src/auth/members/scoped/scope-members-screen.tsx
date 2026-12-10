@@ -1,9 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { ActivityLog } from "@/components/activity-log";
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
-import { Table } from "@/components/table";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/drawer";
+import { PageHeader } from "@/components/page-header";
+import { SearchInput } from "@/components/search-input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/tabs";
 
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
 import { membershipActivity } from "./scope-activity";
@@ -25,7 +41,7 @@ import type {
   ScopeId,
 } from "./scope-contract";
 import { ScopeInviteDialog } from "./scope-invite-dialog";
-import { ScopeMemberRow } from "./scope-member-row";
+import { MEMBER_COLUMNS, ScopeMemberRow } from "./scope-member-row";
 import {
   can,
   checkScope,
@@ -63,7 +79,34 @@ function changeNotice(error: unknown, text: (e: unknown) => string): Notice {
   };
 }
 
+/** What the page says around the list. ScopedMembers sets it from the place; a host that
+ *  places the screen itself gets "Members of <label>" and the plain words. */
+export interface MembersPage {
+  title: string;
+  description?: ReactNode;
+  /** The host's trail, e.g. Apps / Plant Manager / Members. */
+  breadcrumb?: ReactNode;
+  /** The host's picture of the app (decoration). */
+  media?: ReactNode;
+  /** The role column's heading, e.g. "Organisation role" or "Role in Plant Manager". */
+  roleColumn: string;
+  /** The invite button's words, e.g. "Invite a person" or "Invite to Plant Manager". */
+  inviteLabel: string;
+  /** The App filter of the org page: the first option is "no app" (the org's own list). */
+  appFilter?: AppFilter;
+  /** One line under the list: what the list shows. */
+  footnote?: ReactNode;
+}
+
+export interface AppFilter {
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+}
+
 export interface ScopeMembersScreenProps {
+  /** The page's words; see MembersPage. */
+  page?: MembersPage;
   api: ScopeMembersApi;
   /** The scope id exactly as `GET /v1/scopes` gave it (never built by a host). */
   scope: ScopeId;
@@ -89,6 +132,7 @@ export interface ScopeMembersScreenProps {
 /** The audit panel's own state: a failed audit read never fails the Members screen. */
 type AuditState =
   | { state: "none" }
+  | { state: "idle" }
   | { state: "loading" }
   | { state: "ready"; page: AuditPage }
   | { state: "failed" };
@@ -196,14 +240,14 @@ async function loadScope(
       ? after
       : await readMe(api, scope, orgScope, known, after === "fresh");
   const readMembers = can(me, "members.read");
-  // The audit read is NOT awaited here: the members and roles show as soon as THEY answer,
-  // and the audit panel fills in later (or says it could not load) on its own.
+  // The audit is not read here: the Activity tab reads it when it opens (the list never
+  // waits for it).
   const [members, roles] = await Promise.all([
     readMembers ? api.members(scope) : null,
     readMembers ? api.roles(scope) : null,
   ]);
   const audit: AuditState = can(me, "audit.read")
-    ? { state: "loading" }
+    ? { state: "idle" }
     : { state: "none" };
   return { me, viaOrg, members, roles, audit };
 }
@@ -222,6 +266,7 @@ function scopeProblem(scope: ScopeId): string | null {
  * unknown scope, role or status, and every refusal, is its own visible state (never a fallback).
  */
 export function ScopeMembersScreen({
+  page: givenPage,
   api,
   scope,
   label,
@@ -240,7 +285,24 @@ export function ScopeMembersScreen({
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [inviting, setInviting] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  /** The open tab, for the scope it was chosen in: another scope starts on Members. */
+  const [tabOf, setTabOf] = useState<{
+    scope: ScopeId;
+    tab: "members" | "activity";
+  } | null>(null);
+  const tab = tabOf?.scope === scope ? tabOf.tab : "members";
+  /** The scope whose Activity tab has opened: a reload there reads the audit again. */
+  const activityOpenFor = useRef<ScopeId | null>(null);
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [sheetOpen, setSheetOpen] = useState(false);
   const now = useClock(nowSeconds);
+  const page: MembersPage = givenPage ?? {
+    title: `Members of ${label}`,
+    roleColumn: "Role",
+    inviteLabel: "Invite a person",
+  };
 
   /** Put one audit answer into the screen, if the screen still shows this scope. */
   const setAudit = useCallback(
@@ -275,9 +337,13 @@ export function ScopeMembersScreen({
         (data) => {
           if (seq !== readSeq.current) return;
           answerRef.current = { scope, me: data.me, viaOrg: data.viaOrg };
-          setLoad({ scope, state: "ready", data });
-          // The audit trail is read once, after the screen shows (never retried by itself).
-          if (data.audit.state === "loading")
+          // The audit is read when the Activity tab opens; once open, a reload reads it again.
+          const audit: AuditState =
+            data.audit.state === "idle" && activityOpenFor.current === scope
+              ? { state: "loading" }
+              : data.audit;
+          setLoad({ scope, state: "ready", data: { ...data, audit } });
+          if (audit.state === "loading")
             void readAudit(api, scope).then(setAudit);
         },
         (error: unknown) => {
@@ -303,6 +369,17 @@ export function ScopeMembersScreen({
     return () => clearTimeout(timer);
   }, [waiting, scope]);
   const stillLoading = waiting && slowScope === scope;
+
+  /** The Activity tab: its first opening reads the audit, once. */
+  const openTab = (next: "members" | "activity") => {
+    setTabOf({ scope, tab: next });
+    if (next !== "activity" || activityOpenFor.current === scope) return;
+    activityOpenFor.current = scope;
+    if (load?.state === "ready" && load.data.audit.state === "idle") {
+      setAudit({ state: "loading" });
+      void readAudit(api, scope).then(setAudit);
+    }
+  };
 
   /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
   const retryAudit = useCallback(() => {
@@ -375,7 +452,7 @@ export function ScopeMembersScreen({
     />
   );
 
-  const title = `Members: ${label}`;
+  const title = page.title;
   if (badScope)
     return (
       <Banner
@@ -469,21 +546,91 @@ export function ScopeMembersScreen({
     });
   };
 
+  const nameOf = (sub: string) => {
+    const m = members.find((x) => x.sub === sub);
+    return m ? m.name || m.email : undefined;
+  };
+  const q = query.trim().toLowerCase();
+  const shown = members.filter(
+    (m) =>
+      (!q ||
+        m.email.toLowerCase().includes(q) ||
+        (m.name ?? "").toLowerCase().includes(q)) &&
+      (!roleFilter || m.role_name === roleFilter) &&
+      (!statusFilter || m.status === statusFilter),
+  );
+  const roleNames = [...new Set(members.map((m) => m.role_name))];
+  const appChosen =
+    page.appFilter !== undefined &&
+    page.appFilter.value !== page.appFilter.options[0]?.value;
+  const chosenFilters =
+    (appChosen ? 1 : 0) + (roleFilter ? 1 : 0) + (statusFilter ? 1 : 0);
+  const appSelect = page.appFilter && (
+    <label className="flex h-9 items-center gap-2 rounded-ajna-base border border-ajna-border bg-ajna-background pl-3 text-sm">
+      <span className="font-semibold">App</span>
+      <select
+        aria-label="App"
+        className="h-full rounded-ajna-base bg-transparent pr-2 text-sm text-ajna-foreground"
+        value={page.appFilter.value}
+        onChange={(e) => page.appFilter?.onChange(e.target.value)}
+      >
+        {page.appFilter.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const roleSelect = (
+    <select
+      aria-label="Role"
+      className={FILTER_SELECT}
+      value={roleFilter}
+      onChange={(e) => setRoleFilter(e.target.value)}
+    >
+      <option value="">Role: any</option>
+      {roleNames.map((r) => (
+        <option key={r} value={r}>
+          {`Role: ${r[0].toUpperCase()}${r.slice(1)}`}
+        </option>
+      ))}
+    </select>
+  );
+  const statusSelect = (
+    <select
+      aria-label="Status"
+      className={FILTER_SELECT}
+      value={statusFilter}
+      onChange={(e) => setStatusFilter(e.target.value)}
+    >
+      <option value="">Status: any</option>
+      <option value="active">Status: Active</option>
+      <option value="invited">Status: Invited</option>
+      <option value="suspended">Status: Suspended</option>
+    </select>
+  );
+
   return (
     <section className="space-y-4" aria-label="Members">
+      <PageHeader
+        title={page.title}
+        description={page.description}
+        breadcrumb={page.breadcrumb}
+        media={page.media}
+        actions={
+          can(me, "members.invite") && (
+            <Button
+              disabled={!fresh || !actorRole}
+              onClick={() => setInviting(true)}
+              data-testid="scope-members-invite"
+            >
+              {page.inviteLabel}
+            </Button>
+          )
+        }
+      />
       {acceptedBanner}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {can(me, "members.invite") && (
-          <Button
-            disabled={!fresh || !actorRole}
-            onClick={() => setInviting(true)}
-            data-testid="scope-members-invite"
-          >
-            Invite a person
-          </Button>
-        )}
-      </header>
       {viaOrg && (
         <div className="space-y-2">
           <Banner
@@ -524,68 +671,183 @@ export function ScopeMembersScreen({
         />
       )}
       {noticeBanner}
-      <Table>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head>Person</Table.Head>
-            <Table.Head>Role</Table.Head>
-            <Table.Head>Status</Table.Head>
-            <Table.Head>Actions</Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {members.map((m) => (
-            <ScopeMemberRow
-              key={m.sub}
-              api={api}
-              scope={scope}
-              member={m}
-              me={me}
-              actorBase={actorRole?.base}
-              roles={roles}
-              readOnly={broken.has(m.sub) || !actorRole}
-              fresh={fresh}
-              ask={ask}
-            />
-          ))}
-        </Table.Body>
-      </Table>
-      {audit.state === "loading" && (
-        <section aria-label="Audit trail" data-testid="scope-members-audit">
-          <h3 className="text-sm font-semibold">Audit trail</h3>
-          <p className="text-sm" role="status">
-            Loading the audit trail…
-          </p>
-        </section>
-      )}
-      {audit.state === "failed" && (
-        <section aria-label="Audit trail" data-testid="scope-members-audit">
-          <h3 className="text-sm font-semibold">Audit trail</h3>
-          <p className="text-sm">The audit trail could not load.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            data-testid="scope-members-audit-retry"
-            onClick={retryAudit}
+      <Tabs
+        value={tab}
+        onValueChange={(next) => openTab(next as "members" | "activity")}
+      >
+        <TabsList variant="underline" aria-label="Members and activity">
+          <TabsTrigger value="members">
+            Members{" "}
+            <span className="font-normal text-ajna-muted-foreground">
+              {shown.length}
+            </span>
+          </TabsTrigger>
+          {audit.state !== "none" && (
+            <TabsTrigger value="activity">Activity</TabsTrigger>
+          )}
+        </TabsList>
+        <TabsContent value="members" className="space-y-3 pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0" style={{ flex: "1 1 16rem" }}>
+              <SearchInput
+                aria-label="Search by name or email"
+                placeholder="Search by name or email"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="hidden items-center gap-2 sm:flex">
+              {appSelect}
+              {roleSelect}
+              {statusSelect}
+            </div>
+            <Drawer open={sheetOpen} onOpenChange={setSheetOpen}>
+              <DrawerTrigger
+                render={<Button variant="outline" className="sm:hidden" />}
+              >
+                {chosenFilters ? `Filters ${chosenFilters}` : "Filters"}
+              </DrawerTrigger>
+              <DrawerContent>
+                <DrawerHeader className="flex flex-row items-center justify-between">
+                  <DrawerTitle>Filters</DrawerTitle>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-ajna-primary"
+                    onClick={() => {
+                      setRoleFilter("");
+                      setStatusFilter("");
+                      if (page.appFilter && appChosen)
+                        page.appFilter.onChange(
+                          page.appFilter.options[0].value,
+                        );
+                    }}
+                  >
+                    Clear
+                  </Button>
+                </DrawerHeader>
+                <div className="space-y-4 px-4">
+                  {page.appFilter && (
+                    <fieldset className="m-0 space-y-2 border-0 p-0">
+                      <legend className="mb-2 text-sm font-semibold">
+                        App
+                      </legend>
+                      {page.appFilter.options.map((o) => (
+                        <label
+                          key={o.value}
+                          className="flex items-center gap-3 rounded-ajna-base border border-ajna-border px-3 py-3 text-sm has-[:checked]:border-ajna-primary has-[:checked]:bg-ajna-info-tint"
+                        >
+                          <input
+                            type="radio"
+                            name="members-app"
+                            value={o.value}
+                            checked={page.appFilter?.value === o.value}
+                            onChange={() => page.appFilter?.onChange(o.value)}
+                            className="size-4"
+                          />
+                          {o.label}
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    {roleSelect}
+                    {statusSelect}
+                  </div>
+                </div>
+                <DrawerFooter>
+                  <Button onClick={() => setSheetOpen(false)}>
+                    {`Show ${shown.length} member${shown.length === 1 ? "" : "s"}`}
+                  </Button>
+                </DrawerFooter>
+              </DrawerContent>
+            </Drawer>
+          </div>
+          <div className="overflow-hidden rounded-ajna-base border border-ajna-border bg-ajna-background">
+            <div
+              aria-hidden="true"
+              className={`hidden border-b border-ajna-border bg-ajna-muted px-4 py-2.5 text-xs font-semibold text-ajna-muted-foreground ${MEMBER_COLUMNS}`}
+            >
+              <span>Person</span>
+              <span>{page.roleColumn}</span>
+              <span>Status</span>
+              <span>Added</span>
+              <span />
+            </div>
+            <ul aria-label="Members" className="m-0 list-none p-0">
+              {shown.map((m) => (
+                <ScopeMemberRow
+                  key={m.sub}
+                  api={api}
+                  scope={scope}
+                  label={label}
+                  member={m}
+                  me={me}
+                  actorBase={actorRole?.base}
+                  roles={roles}
+                  roleColumn={page.roleColumn}
+                  nameOf={nameOf}
+                  readOnly={broken.has(m.sub) || !actorRole}
+                  fresh={fresh}
+                  now={now}
+                  ask={ask}
+                />
+              ))}
+            </ul>
+            {shown.length === 0 && (
+              <p className="m-0 px-4 py-6 text-sm text-ajna-muted-foreground">
+                {members.length === 0
+                  ? "No members yet."
+                  : "No member matches the search or the filters."}
+              </p>
+            )}
+          </div>
+          {page.footnote && (
+            <p className="m-0 text-sm text-ajna-muted-foreground">
+              {page.footnote}
+            </p>
+          )}
+        </TabsContent>
+        {audit.state !== "none" && (
+          <TabsContent
+            value="activity"
+            className="pt-4"
+            data-testid="scope-members-audit"
           >
-            Try again
-          </Button>
-        </section>
-      )}
-      {audit.state === "ready" && (
-        <section aria-label="Audit trail" data-testid="scope-members-audit">
-          <h3 className="text-sm font-semibold">Audit trail</h3>
-          <ActivityLog
-            label="Audit trail entries"
-            dayHeadingLevel={4}
-            items={membershipActivity(audit.page.entries, {
-              members,
-              where: (s) => (s === scope ? label : undefined),
-            })}
-            empty={<p className="text-sm">No changes yet.</p>}
-          />
-        </section>
-      )}
+            {(audit.state === "loading" || audit.state === "idle") && (
+              <p className="text-sm" role="status">
+                Loading the activity…
+              </p>
+            )}
+            {audit.state === "failed" && (
+              <div className="space-y-2">
+                <p className="text-sm">The activity could not load.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="scope-members-audit-retry"
+                  onClick={retryAudit}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
+            {audit.state === "ready" && (
+              <div className="rounded-ajna-base border border-ajna-border bg-ajna-background px-5 pb-4">
+                <ActivityLog
+                  label="Activity"
+                  dayHeadingLevel={2}
+                  items={membershipActivity(audit.page.entries, {
+                    members,
+                    where: (s) => (s === scope ? label : undefined),
+                  })}
+                  empty={<p className="py-4 text-sm">No changes yet.</p>}
+                />
+              </div>
+            )}
+          </TabsContent>
+        )}
+      </Tabs>
       {inviting && actorRole && (
         <ScopeInviteDialog
           open
@@ -599,3 +861,7 @@ export function ScopeMembersScreen({
     </section>
   );
 }
+
+/** The filter selects: a quiet dashed box until a value is chosen (the boards' chips). */
+const FILTER_SELECT =
+  "h-9 rounded-ajna-base border border-dashed border-ajna-border bg-ajna-background px-3 text-sm text-ajna-foreground";

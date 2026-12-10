@@ -16,6 +16,9 @@ export interface ScopeEntry {
   label: string;
   /** For an app: the app's name, which can differ from the id's last part. */
   app_name?: string;
+  /** On the org entry: the org-wide reads the cockpit offers ("people", "activity"). The
+   *  screen shows every app at once only when "people" is here; else one scope at a time. */
+  offers?: readonly string[];
 }
 
 /** The four base roles, least first. Each holds every capability of the roles before it. */
@@ -42,11 +45,17 @@ export interface Membership {
   scope: ScopeId;
   sub: string;
   email: string;
+  /** The person's name from the directory, when the members read gives one. */
+  name?: string;
   role_name: string;
   status: MemberStatus;
   granted_by: string;
   granted_at: string;
-  invite_expires_at?: string;
+  /** Epoch seconds (the cockpit contract's integer), only on an invited record. */
+  invite_expires_at?: number;
+  /** "org_owner" when the platform added this app record because the person owns the org.
+   *  Only from the record: the screen never guesses it. */
+  added?: "org_owner" | null;
 }
 
 /** `GET /v1/scopes/{scope}/me`: what the signed-in person can do here. */
@@ -68,6 +77,10 @@ export interface AuditEntry {
   action: string;
   scope: ScopeId;
   target?: string;
+  /** The actor's and the target person's email, when the cockpit adds them (its people read
+   *  shape): the name for a person who is not on this scope's list. */
+  actor_email?: string;
+  target_email?: string;
   /** The record before and after the change, as the cockpit wrote them (absent when none). */
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;

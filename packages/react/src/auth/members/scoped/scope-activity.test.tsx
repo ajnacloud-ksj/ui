@@ -1,3 +1,5 @@
+import { isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { membershipActivity } from "./scope-activity";
@@ -32,8 +34,21 @@ const entry = (e: Partial<AuditEntry>): AuditEntry => ({
   target: "s-meera",
   ...e,
 });
-const sentence = (e: Partial<AuditEntry>) =>
-  membershipActivity([entry(e)], { members, where })[0];
+/** The words a person reads: the rendered node without its tags. */
+const text = (node: ReactNode) =>
+  renderToStaticMarkup(<>{node}</>)
+    .replace(/<[^>]+>/g, "")
+    .replace(/&#x27;/g, "'")
+    .replace(/&amp;/g, "&");
+const sentence = (e: Partial<AuditEntry>) => {
+  const item = membershipActivity([entry(e)], { members, where })[0];
+  return {
+    ...item,
+    sentence: text(item.sentence),
+    details: item.details?.map((d) => ({ ...d, value: text(d.value) })),
+    icon: isValidElement(item.icon),
+  };
+};
 
 describe("membershipActivity: each change as one sentence in words", () => {
   it("a role change says from and to, and where", () => {
@@ -45,6 +60,8 @@ describe("membershipActivity: each change as one sentence in words", () => {
       "ravi@acme.example changed the role of meera@acme.example from Viewer to Member.",
     );
     expect(item.where).toEqual({ label: "Plant Manager" });
+    expect(item.tone).toBe("accent");
+    expect(item.icon).toBe(true);
     expect(item.details).toEqual([
       { label: "Role", value: "Viewer to Member" },
     ]);
@@ -66,7 +83,7 @@ describe("membershipActivity: each change as one sentence in words", () => {
     ],
     [
       { action: "member.suspend" },
-      "ravi@acme.example suspended meera@acme.example.",
+      "ravi@acme.example suspended meera@acme.example. meera@acme.example cannot sign in to Plant Manager until resumed.",
     ],
     [
       { action: "member.resume" },
@@ -142,11 +159,99 @@ describe("membershipActivity: each change as one sentence in words", () => {
       [entry({ action: "settings.logo", scope: ORG, target: "" })],
       { where },
     );
-    expect(item.sentence).toBe("A member changed the logo.");
+    expect(text(item.sentence)).toBe("A member changed the logo.");
     expect(item.ids).toEqual(["s-ravi"]);
   });
 
   it("no outcome: the audit holds only the changes that happened", () => {
     expect(sentence({}).outcome).toBeUndefined();
+  });
+
+  it("names a person in bold: the directory name where the record has one, else the email", () => {
+    const named = [
+      { ...member("s-ravi", "ravi@acme.example"), name: "Ravi Kumar" },
+      member("s-meera", "meera@acme.example"),
+    ];
+    const [item] = membershipActivity(
+      [
+        entry({
+          before: { role_name: "viewer" },
+          after: { role_name: "member" },
+        }),
+      ],
+      { members: named, where },
+    );
+    const html = renderToStaticMarkup(<>{item.sentence}</>);
+    expect(html).toContain("<strong");
+    expect(html).toMatch(/<strong[^>]*>Ravi Kumar<\/strong>/);
+    expect(html).toMatch(/<strong[^>]*>meera@acme.example<\/strong>/);
+  });
+
+  it("shows a role change in the details as the old role struck through and the new one", () => {
+    const [item] = membershipActivity(
+      [
+        entry({
+          before: { role_name: "viewer" },
+          after: { role_name: "member" },
+        }),
+      ],
+      { members, where },
+    );
+    const html = renderToStaticMarkup(<>{item.details?.[0].value}</>);
+    expect(html).toMatch(/<del[^>]*>Viewer<\/del>/);
+    expect(html).toMatch(/<ins[^>]*>Member<\/ins>/);
+  });
+
+  it("says what a suspension means: the person cannot sign in there until resumed", () => {
+    expect(sentence({ action: "member.suspend" }).sentence).toBe(
+      "ravi@acme.example suspended meera@acme.example. meera@acme.example cannot sign in to Plant Manager until resumed.",
+    );
+  });
+
+  it("says a role's base and how many permissions it has", () => {
+    expect(
+      sentence({
+        action: "role.define",
+        target: "approver",
+        after: { base: "member", capabilities: ["a", "b", "c"], version: 1 },
+      }).sentence,
+    ).toBe(
+      "ravi@acme.example created the role Approver, based on Member, with 3 permissions.",
+    );
+  });
+
+  it.each<[string, string]>([
+    ["member.invite", "accent"],
+    ["member.accept", "success"],
+    ["member.suspend", "warning"],
+    ["member.resume", "success"],
+    ["member.remove", "danger"],
+    ["role.define", "neutral"],
+  ])("gives %s an icon in the %s tone", (action, tone) => {
+    const item = sentence({ action });
+    expect(item.tone).toBe(tone);
+    expect(item.icon).toBe(true);
+  });
+
+  it("says a change was made through an organisation role when the entry notes it", () => {
+    const item = sentence({
+      action: "member.suspend",
+      after: { status: "suspended", via: "org" },
+    });
+    expect(item.details).toEqual([
+      { label: "Done through", value: "An organisation role" },
+    ]);
+  });
+
+  it("names a person who is not on this list by the email the entry carries", () => {
+    expect(
+      sentence({
+        action: "member.suspend",
+        actor: "s-org-admin",
+        actor_email: "olga@acme.example",
+      }).sentence,
+    ).toBe(
+      "olga@acme.example suspended meera@acme.example. meera@acme.example cannot sign in to Plant Manager until resumed.",
+    );
   });
 });
