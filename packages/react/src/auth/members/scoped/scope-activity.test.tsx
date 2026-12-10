@@ -129,7 +129,7 @@ describe("membershipActivity: each change as one sentence in words", () => {
     );
   });
 
-  it("settings changes list each field from and to", () => {
+  it("a setting outside the known ones: the sentence says the settings, the details keep the raw key", () => {
     const item = sentence({
       action: "settings.write",
       scope: ORG,
@@ -137,12 +137,55 @@ describe("membershipActivity: each change as one sentence in words", () => {
       before: { timezone: "UTC", currency: "INR" },
       after: { timezone: "Asia/Kolkata", currency: "INR" },
     });
-    expect(item.sentence).toBe(
-      "ravi@acme.example changed the settings timezone, currency.",
-    );
+    expect(item.sentence).toBe("ravi@acme.example changed the settings.");
     expect(item.details).toEqual([
       { label: "timezone", value: "UTC to Asia/Kolkata" },
       { label: "currency", value: "INR to INR" },
+    ]);
+  });
+
+  it("one known setting is named in words, in the sentence and in the details", () => {
+    const item = sentence({
+      action: "settings.write",
+      scope: ORG,
+      target: "primary_color",
+      before: { primary_color: "#2463eb" },
+      after: { primary_color: "#122450" },
+    });
+    expect(item.sentence).toBe("ravi@acme.example changed the primary colour.");
+    expect(item.details).toEqual([
+      { label: "Primary colour", value: "#2463eb to #122450" },
+    ]);
+  });
+
+  it("the authenticator rule is the sign-in rule, Off to On", () => {
+    const item = sentence({
+      action: "settings.write",
+      scope: ORG,
+      target: "require_authenticator",
+      before: { require_authenticator: false },
+      after: { require_authenticator: true },
+    });
+    expect(item.sentence).toBe("ravi@acme.example changed the sign-in rule.");
+    expect(item.details).toEqual([
+      { label: "Every member must use an authenticator", value: "Off to On" },
+    ]);
+  });
+
+  it("two known settings are joined in words", () => {
+    const item = sentence({
+      action: "settings.write",
+      scope: ORG,
+      target: "display_name,logo_url",
+      before: { display_name: "Acme", logo_url: null },
+      after: { display_name: "Acme Nurseries", logo_url: null },
+    });
+    expect(item.sentence).toBe(
+      "ravi@acme.example changed the name of the organisation and the logo.",
+    );
+    expect(item.details?.map((d) => d.label)).toEqual([
+      "Name of the organisation",
+      "Logo",
     ]);
   });
 

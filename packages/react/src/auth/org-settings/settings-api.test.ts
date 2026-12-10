@@ -52,6 +52,31 @@ describe("orgSettingsApi", () => {
     ).toThrow(/needs env "dev" or "prod"/);
   });
 
+  it("reads the activity, and the older page with the cursor the platform gave", async () => {
+    const fetch = routes({
+      "/api/v1/scopes/org%3Aacme/audit?env=dev": [
+        200,
+        { entries: [], next: "c2" },
+      ],
+      "/api/v1/scopes/org%3Aacme/audit?cursor=c2&env=dev": [
+        200,
+        { entries: [] },
+      ],
+    });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "/api",
+      fetch,
+      csrf: () => "c1",
+    });
+    expect((await api.audit("org:acme")).next).toBe("c2");
+    expect((await api.audit("org:acme", "c2")).next).toBeUndefined();
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "/api/v1/scopes/org%3Aacme/audit?env=dev",
+      "/api/v1/scopes/org%3Aacme/audit?cursor=c2&env=dev",
+    ]);
+  });
+
   it("saves only the changes with the expected version and a reason", async () => {
     const fetch = routes({
       "/api/v1/scopes/org%3Aacme/settings?env=dev": [200, SETTINGS],

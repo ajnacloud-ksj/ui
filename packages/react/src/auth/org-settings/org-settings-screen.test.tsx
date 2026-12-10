@@ -78,20 +78,21 @@ async function confirm() {
 }
 
 describe("what is shown", () => {
-  it("shows each value with its source, the door read-only, and the audit trail", async () => {
+  it("shows each value with its source, the door read-only, and the activity on its tab", async () => {
     await show(fakeApi());
     expect(input("org-settings-name").value).toBe("Acme");
     expect(byId("org-settings-source-display_name")?.textContent).toBe(
-      "Org value",
+      "Organisation's own value",
     );
     expect(byId("org-settings-source-primary_color")?.textContent).toBe(
-      "Onboarding value",
+      "From onboarding",
     );
-    expect(byId("org-settings-door")?.textContent).toBe("acme.example.test");
+    expect(input("org-settings-door").value).toBe("acme.example.test");
     expect(byId("org-settings-no-logo")).not.toBeNull();
-    expect(byId("org-settings-audit")?.textContent).toContain(
-      "settings.change",
-    );
+    await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    expect(
+      (await screen.findByTestId("org-settings-audit")).textContent,
+    ).toContain("settings.change");
   });
 
   it("shows the values read-only with scope.read alone", async () => {
@@ -161,14 +162,17 @@ describe("changes", () => {
     ).toBe(true);
   });
 
-  it("clears an org value back to the default after a confirmation", async () => {
-    const api = fakeApi();
+  it("clears the org's own colour back to the default after a confirmation", async () => {
+    const api = fakeApi(ADMIN, {
+      ...SETTINGS,
+      source: { ...SETTINGS.source, primary_color: "org" },
+    });
     await show(api);
     await userEvent.click(
-      screen.getByTestId("org-settings-clear-display_name"),
+      screen.getByTestId("org-settings-clear-primary_color"),
     );
     await confirm();
-    expect(api.save).toHaveBeenCalledWith(SCOPE, { display_name: "" }, 4);
+    expect(api.save).toHaveBeenCalledWith(SCOPE, { primary_color: "" }, 4);
   });
 
   it("uploads a logo only after the confirmation; the upload saves it", async () => {
@@ -196,13 +200,16 @@ describe("changes", () => {
   });
 
   it("shows a version conflict as its own notice", async () => {
-    const api = fakeApi();
+    const api = fakeApi(ADMIN, {
+      ...SETTINGS,
+      source: { ...SETTINGS.source, primary_color: "org" },
+    });
     vi.mocked(api.save).mockRejectedValueOnce(
       new OrgSettingsError("version_conflict", 409),
     );
     await show(api);
     await userEvent.click(
-      screen.getByTestId("org-settings-clear-display_name"),
+      screen.getByTestId("org-settings-clear-primary_color"),
     );
     await confirm();
     expect(
