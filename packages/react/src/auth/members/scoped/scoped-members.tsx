@@ -13,13 +13,22 @@ export interface ScopedMembersProps {
   place: ScopePlace;
   /** The /me answers the host already read in this page load (see ScopeMembersScreen). */
   knownMe?: readonly KnownAnswer[];
+  /** The `GET /v1/scopes?org=` answer the host already read in this page load (its nav).
+   *  Used only for the same org; without it, or for another org, the screen reads it once. */
+  knownScopes?: KnownScopes;
   nowSeconds?: () => number;
+}
+
+/** A host's `GET /v1/scopes?org=<org>` answer, with the org it was read for. */
+export interface KnownScopes {
+  org: string;
+  scopes: readonly ScopeEntry[];
 }
 
 /** The answer for one org (or the platform, `org` undefined); another org means loading. */
 type ScopesLoad =
   | { org: string; state: "failed"; error: unknown }
-  | { org: string; state: "ready"; scopes: ScopeEntry[] };
+  | { org: string; state: "ready"; scopes: readonly ScopeEntry[] };
 
 function describe(place: ScopePlace): string {
   if (place.kind === "platform") return "the platform";
@@ -43,6 +52,7 @@ export function ScopedMembers({
   api,
   place,
   knownMe,
+  knownScopes,
   nowSeconds,
 }: ScopedMembersProps) {
   if (place.kind === "platform")
@@ -60,6 +70,7 @@ export function ScopedMembers({
       api={api}
       place={place}
       knownMe={knownMe}
+      knownScopes={knownScopes}
       nowSeconds={nowSeconds}
     />
   );
@@ -69,11 +80,17 @@ function OrgScopedMembers({
   api,
   place,
   knownMe,
+  knownScopes,
   nowSeconds,
 }: ScopedMembersProps & { place: Exclude<ScopePlace, { kind: "platform" }> }) {
   const org = place.org;
-  const [load, setLoad] = useState<ScopesLoad | null>(null);
+  const hostList = knownScopes?.org === org ? knownScopes.scopes : null;
+  const [fetched, setLoad] = useState<ScopesLoad | null>(null);
+  const load: ScopesLoad | null = hostList
+    ? { org, state: "ready", scopes: hostList }
+    : fetched;
   useEffect(() => {
+    if (hostList) return;
     let live = true;
     api.scopes(org).then(
       (scopes) => live && setLoad({ org, state: "ready", scopes }),
@@ -82,7 +99,7 @@ function OrgScopedMembers({
     return () => {
       live = false;
     };
-  }, [api, org]);
+  }, [api, org, hostList]);
 
   if (!load || load.org !== org) return <p>Loading members…</p>;
   if (load.state === "failed")

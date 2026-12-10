@@ -307,3 +307,101 @@ describe("one /me read per scope per load", () => {
     expect(screen.getByTestId("scope-members-accept")).toBeTruthy();
   });
 });
+
+/**
+ * One GET /v1/scopes per page load (portal-page-speed.md fix B: the portal's nav reads it and
+ * the Members screen read it again, about 1.4 s per Members view). The host passes the list it
+ * holds; the screen reads it only when the host gives none for this org.
+ */
+describe("one /v1/scopes read per load", () => {
+  const list: ScopeEntry[] = [
+    { scope: ORG, kind: "org", label: "Acme" },
+    {
+      scope: APP,
+      kind: "app",
+      label: "Plant Manager",
+      app_name: "plantmanager",
+    },
+  ];
+  const withScopes = () => {
+    const api = fakeApi(orgOwner, { now: false });
+    api.scopes = vi.fn(async (): Promise<ScopeEntry[]> => list);
+    return api;
+  };
+
+  it("the host's list for this org is used: no scopes read (app page)", async () => {
+    const api = withScopes();
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "app", org: "acme", app: "plantmanager" }}
+        knownScopes={{ org: "acme", scopes: list }}
+        knownMe={[orgOwner]}
+        nowSeconds={() => NOW}
+      />,
+    );
+    await screen.findByTestId("scope-members-via-org");
+    expect(api.scopes).not.toHaveBeenCalled();
+  });
+
+  it("the host's list for this org is used: no scopes read (org page)", async () => {
+    const api = withScopes();
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "org", org: "acme" }}
+        knownScopes={{ org: "acme", scopes: list }}
+        knownMe={[orgOwner]}
+        nowSeconds={() => NOW}
+      />,
+    );
+    await waitFor(() => expect(api.members).toHaveBeenCalledWith(ORG));
+    expect(api.scopes).not.toHaveBeenCalled();
+  });
+
+  it("a host list for another org is never used: this org is read once", async () => {
+    const api = withScopes();
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "org", org: "acme" }}
+        knownScopes={{ org: "other", scopes: [] }}
+        knownMe={[orgOwner]}
+        nowSeconds={() => NOW}
+      />,
+    );
+    await waitFor(() => expect(api.members).toHaveBeenCalledWith(ORG));
+    expect(api.scopes).toHaveBeenCalledTimes(1);
+    expect(api.scopes).toHaveBeenCalledWith("acme");
+  });
+
+  it("a host that passes no list: the screen reads it once", async () => {
+    const api = withScopes();
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "org", org: "acme" }}
+        knownMe={[orgOwner]}
+        nowSeconds={() => NOW}
+      />,
+    );
+    await waitFor(() => expect(api.members).toHaveBeenCalledWith(ORG));
+    expect(api.scopes).toHaveBeenCalledTimes(1);
+  });
+
+  it("a place the host's list does not have says so, with no read", async () => {
+    const api = withScopes();
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "app", org: "acme", app: "pharmaqr" }}
+        knownScopes={{ org: "acme", scopes: list }}
+        nowSeconds={() => NOW}
+      />,
+    );
+    expect(
+      (await screen.findByTestId("scope-members-error")).textContent,
+    ).toContain("app pharmaqr in org acme");
+    expect(api.scopes).not.toHaveBeenCalled();
+  });
+});
