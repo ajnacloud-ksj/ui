@@ -79,6 +79,7 @@ export function ScopeMemberRow({
   const by = nameOf(m.granted_by);
   const grantedAt = seconds(m.granted_at);
   const anyAction = canChangeRole || canSuspend || canRemove;
+  const isYou = me.sub !== undefined && me.sub === m.sub;
 
   const changeRole = (next: string) =>
     ask({
@@ -103,7 +104,17 @@ export function ScopeMemberRow({
           {initials(shown)}
         </span>
         <span className="flex min-w-0 flex-col">
-          {m.name && <span className="truncate font-semibold">{m.name}</span>}
+          {m.name && (
+            <span className="truncate font-semibold">
+              {m.name}
+              {isYou && (
+                <span className="font-normal text-ajna-muted-foreground">
+                  {" "}
+                  (you)
+                </span>
+              )}
+            </span>
+          )}
           <span
             className={
               m.name
@@ -112,6 +123,12 @@ export function ScopeMemberRow({
             }
           >
             {m.email}
+            {!m.name && isYou && (
+              <span className="font-normal text-ajna-muted-foreground">
+                {" "}
+                (you)
+              </span>
+            )}
           </span>
         </span>
       </div>

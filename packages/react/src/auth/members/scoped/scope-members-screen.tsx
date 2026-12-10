@@ -134,7 +134,12 @@ type AuditState =
   | { state: "none" }
   | { state: "idle" }
   | { state: "loading" }
-  | { state: "ready"; page: AuditPage }
+  | {
+      state: "ready";
+      page: AuditPage;
+      /** The read of the next page: running, or failed (the button tries again). */
+      older?: "loading" | "failed";
+    }
   | { state: "failed" };
 
 interface Loaded {
@@ -379,6 +384,29 @@ export function ScopeMembersScreen({
       setAudit({ state: "loading" });
       void readAudit(api, scope).then(setAudit);
     }
+  };
+
+  /** "Show older activity": the audit's next page, added below; a failure says so and the
+   *  button stays, to try again. */
+  const showOlder = () => {
+    if (load?.state !== "ready") return;
+    const current = load.data.audit;
+    if (current.state !== "ready" || !current.page.next) return;
+    setAudit({ ...current, older: "loading" });
+    api.audit(scope, current.page.next).then(
+      (page) =>
+        setAudit({
+          state: "ready",
+          page: {
+            entries: [...current.page.entries, ...page.entries],
+            next: page.next,
+          },
+        }),
+      (error: unknown) => {
+        logFailure("the older activity read", error);
+        setAudit({ ...current, older: "failed" });
+      },
+    );
   };
 
   /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
@@ -842,7 +870,15 @@ export function ScopeMembersScreen({
                     where: (s) => (s === scope ? label : undefined),
                   })}
                   empty={<p className="py-4 text-sm">No changes yet.</p>}
+                  hasMore={Boolean(audit.page.next)}
+                  onShowOlder={showOlder}
+                  loadingOlder={audit.older === "loading"}
                 />
+                {audit.older === "failed" && (
+                  <p className="m-0 pt-2 text-center text-sm" role="status">
+                    Older activity could not load.
+                  </p>
+                )}
               </div>
             )}
           </TabsContent>

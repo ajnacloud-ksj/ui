@@ -212,22 +212,26 @@ export function membershipActivity(
   context: MembershipActivityContext,
 ): ActivityItem[] {
   const known = context.members;
-  const label = new Map((known ?? []).map((m) => [m.sub, m.name || m.email]));
-  // A person on this scope's list is named from it; else by the email the entry carries;
-  // else in plain words. No extra read is made for a name.
-  const person = (sub: string | undefined, email?: string): Person => {
-    const found = sub ? label.get(sub) : undefined;
-    if (found) return { label: found, known: true };
-    if (email) return { label: email, known: true };
+  const listed = new Map((known ?? []).map((m) => [m.sub, m]));
+  // A name first (the list's, then the entry's), then an email (the list's, then the entry's),
+  // so the actor and the target read the same way. Else plain words. No extra read is made.
+  const person = (
+    sub: string | undefined,
+    email?: string,
+    name?: string,
+  ): Person => {
+    const m = sub ? listed.get(sub) : undefined;
+    const label = m?.name || name || m?.email || email;
+    if (label) return { label, known: true };
     return { label: known ? GONE : "a member", known: false };
   };
   return entries.map((e, index) => {
     const who: Person = e.actor
-      ? person(e.actor, e.actor_email)
+      ? person(e.actor, e.actor_email, e.actor_name)
       : { label: "The platform", known: false };
     const whom: Person =
       e.target && PERSON_TARGET(e.action)
-        ? person(e.target, e.target_email)
+        ? person(e.target, e.target_email, e.target_name)
         : { label: "", known: false };
     const place = context.where(e.scope) ?? e.scope;
     const say = SENTENCES[e.action];

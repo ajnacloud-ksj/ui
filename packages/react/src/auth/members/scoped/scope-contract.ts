@@ -65,6 +65,8 @@ export interface Me {
   capabilities: Capability[];
   /** Epoch seconds. Admin changes need a sign-in newer than this window. */
   step_up_until?: number;
+  /** The caller's own id, when the cockpit's /me gives it: the screen marks their row "(you)". */
+  sub?: string;
 }
 
 /** What a host already knows of one scope's /me in this page load: the answer, or the refusal
@@ -81,6 +83,9 @@ export interface AuditEntry {
    *  shape): the name for a person who is not on this scope's list. */
   actor_email?: string;
   target_email?: string;
+  /** The actor's and the target person's name from the directory, when the cockpit adds them. */
+  actor_name?: string;
+  target_name?: string;
   /** The record before and after the change, as the cockpit wrote them (absent when none). */
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;

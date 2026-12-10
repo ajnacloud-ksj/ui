@@ -350,3 +350,121 @@ describe("the phone's filter sheet (the MembersPhoneV2 board)", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("PR 5: older activity, names, and (you)", () => {
+  it("shows older activity from the audit's next cursor, and adds it below", async () => {
+    const api = fakeApi();
+    vi.mocked(api.audit).mockImplementation(async (scope, cursor) =>
+      cursor === "c2"
+        ? {
+            entries: [
+              {
+                at: iso(NOW - 40 * DAY),
+                actor: "s-asha",
+                action: "member.remove",
+                scope,
+                target: "s-old",
+                target_email: "old@acme.example",
+              },
+            ],
+          }
+        : {
+            entries: [
+              {
+                at: iso(NOW - 3600),
+                actor: "s-ravi",
+                action: "member.resume",
+                scope,
+                target: "s-sam",
+              },
+            ],
+            next: "c2",
+          },
+    );
+    await showOrg(api);
+    await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show older activity" }),
+    );
+    expect(await screen.findByText(/removed/)).toBeTruthy();
+    expect(screen.getByText(/resumed/)).toBeTruthy();
+    expect(vi.mocked(api.audit).mock.calls.map(([, c]) => c)).toEqual([
+      undefined,
+      "c2",
+    ]);
+    expect(
+      screen.queryByRole("button", { name: "Show older activity" }),
+    ).toBeNull();
+  });
+
+  it("says when older activity could not load, and tries again on request", async () => {
+    const api = fakeApi();
+    let fail = true;
+    vi.mocked(api.audit).mockImplementation(async (scope, cursor) => {
+      if (cursor === "c2" && fail) {
+        fail = false;
+        throw new Error("timeout");
+      }
+      return cursor === "c2"
+        ? { entries: [] }
+        : {
+            entries: [
+              {
+                at: iso(NOW - 60),
+                actor: "s-ravi",
+                action: "member.resume",
+                scope,
+                target: "s-sam",
+              },
+            ],
+            next: "c2",
+          };
+    });
+    await showOrg(api);
+    await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show older activity" }),
+    );
+    expect(
+      await screen.findByText("Older activity could not load."),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show older activity" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Older activity could not load.")).toBeNull(),
+    );
+  });
+
+  it("names the actor by the entry's name when the list does not have them", async () => {
+    const api = fakeApi();
+    vi.mocked(api.audit).mockImplementation(async (scope) => ({
+      entries: [
+        {
+          at: iso(NOW - 60),
+          actor: "s-olga",
+          actor_name: "Olga Nair",
+          actor_email: "olga@acme.example",
+          action: "member.resume",
+          scope,
+          target: "s-asha",
+        },
+      ],
+    }));
+    await showOrg(api);
+    await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    const sentence = await screen.findByText(/resumed/);
+    expect(sentence.textContent).toBe("Olga Nair resumed Asha Verma.");
+  });
+
+  it("marks the caller's own row \"(you)\" when /me gives the caller's id", async () => {
+    const api = fakeApi();
+    vi.mocked(api.me).mockImplementation(async (scope: string) => ({
+      ...me(scope),
+      sub: "s-asha",
+    }));
+    await showOrg(api);
+    expect(within(rowOf("asha@acme.example")).getByText("(you)")).toBeTruthy();
+    expect(within(rowOf("ravi@acme.example")).queryByText("(you)")).toBeNull();
+  });
+});
