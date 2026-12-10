@@ -24,6 +24,39 @@ function word(value: unknown): string {
   return text ? text[0].toUpperCase() + text.slice(1) : "";
 }
 
+/** The org settings in words: in a sentence, and as the label in the details. A key outside
+ *  this list keeps its raw name in the details, and the sentence says "the settings". */
+const SETTING_WORDS: Record<
+  string,
+  { sentence: string; label: string; value?: (v: unknown) => string }
+> = {
+  display_name: {
+    sentence: "the name of the organisation",
+    label: "Name of the organisation",
+  },
+  primary_color: { sentence: "the primary colour", label: "Primary colour" },
+  logo_url: { sentence: "the logo", label: "Logo" },
+  require_authenticator: {
+    sentence: "the sign-in rule",
+    label: "Every member must use an authenticator",
+    value: (v) => (v === true ? "On" : v === false ? "Off" : shown(v)),
+  },
+};
+
+function settingKeys(e: AuditEntry): string[] {
+  return (e.target ?? "").split(",").filter(Boolean);
+}
+
+/** "the primary colour", "the name of the organisation and the logo", or "the settings" when
+ *  any key is outside the known ones. */
+function settingsPhrase(keys: readonly string[]): string {
+  const words = keys.map((k) => SETTING_WORDS[k]?.sentence);
+  if (words.length === 0 || words.some((w) => w === undefined))
+    return "the settings";
+  if (words.length === 1) return words[0] as string;
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 function shown(value: unknown): string {
   if (value === null || value === undefined) return "nothing";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
@@ -113,8 +146,7 @@ const SENTENCES: Readonly<Record<string, Say>> = {
   },
   "settings.write": ({ who, e }) => (
     <>
-      <Who who={who} /> changed the settings{" "}
-      {(e.target ?? "").split(",").join(", ")}.
+      <Who who={who} /> changed {settingsPhrase(settingKeys(e))}.
     </>
   ),
   "settings.logo": ({ who }) => (
@@ -192,13 +224,14 @@ function changes(e: AuditEntry): ActivityItem["details"] {
       },
     ];
   if (e.action === "settings.write" && e.before && e.after)
-    return (e.target ?? "")
-      .split(",")
-      .filter(Boolean)
-      .map((field) => ({
-        label: field,
-        value: `${shown(e.before?.[field])} to ${shown(e.after?.[field])}`,
-      }));
+    return settingKeys(e).map((field) => {
+      const words = SETTING_WORDS[field];
+      const value = words?.value ?? shown;
+      return {
+        label: words?.label ?? field,
+        value: `${value(e.before?.[field])} to ${value(e.after?.[field])}`,
+      };
+    });
   return undefined;
 }
 
