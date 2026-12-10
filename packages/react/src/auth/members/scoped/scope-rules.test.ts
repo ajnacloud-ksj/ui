@@ -6,8 +6,10 @@ import {
   can,
   checkScope,
   leastRole,
+  orgScopeFor,
   pickScope,
   roleRank,
+  sameOrgScope,
   ScopeContractError,
   scopeParts,
   stepUpFresh,
@@ -188,5 +190,48 @@ describe("stepUpFresh", () => {
     expect(stepUpFresh(me([], 100), 99)).toBe(true);
     expect(stepUpFresh(me([], 100), 100)).toBe(false);
     expect(stepUpFresh(me([]), 1)).toBe(false);
+  });
+});
+
+describe("orgScopeFor: the one built id (the org's own), checked by sameOrgScope", () => {
+  it("builds org:<org>, and scopeParts reads it back", () => {
+    for (const org of ["acme", "a", "acme-nurseries", "x9", "a".repeat(63)]) {
+      const id = orgScopeFor(org);
+      expect(id).toBe(`org:${org}`);
+      expect(scopeParts(id)).toEqual({ kind: "org", org });
+    }
+  });
+
+  it("refuses a slug the grammar does not allow, by name", () => {
+    for (const bad of [
+      "",
+      "Acme",
+      "-acme",
+      "acme:x",
+      "ac me",
+      "acme_1",
+      "a".repeat(64),
+      "org:acme",
+    ]) {
+      expect(() => orgScopeFor(bad)).toThrow(ScopeContractError);
+    }
+  });
+
+  it("sameOrgScope: same, other, or none; never a guess", () => {
+    const entry = (scope: string) => ({
+      scope,
+      kind: scopeParts(scope).kind,
+      label: scope,
+    });
+    const built = orgScopeFor("acme");
+    expect(sameOrgScope(built, [entry("org:acme"), entry("app:acme:pm")])).toBe(
+      "same",
+    );
+    expect(sameOrgScope(built, [entry("org:other")])).toBe("other");
+    expect(sameOrgScope(built, [entry("app:acme:pm")])).toBe("none");
+    expect(sameOrgScope(built, [])).toBe("none");
+    expect(sameOrgScope(built, [entry("org:acme"), entry("org:other")])).toBe(
+      "other",
+    );
   });
 });

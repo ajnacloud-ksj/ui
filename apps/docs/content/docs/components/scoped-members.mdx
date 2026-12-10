@@ -24,7 +24,9 @@ import {
 
 ## Usage
 
-Import `ScopedMembers` from `@ajnacloud/ui/members`. Give it the place: `{ kind: "org", org }`, `{ kind: "app", org, app }` or `{ kind: "platform" }`. The scope ids come from `GET /v1/scopes`; the host never builds one.
+Import `ScopedMembers` from `@ajnacloud/ui/members`. Give it the place: `{ kind: "org", org }`, `{ kind: "app", org, app }` or `{ kind: "platform" }`. A scope id is read from the API (`GET /v1/scopes`). The one exception is the org's own id, built only through `orgScopeFor(org)` and checked by the host with `sameOrgScope(built, scopes)` when the API's list arrives. On a mismatch (`"other"`), the host shows a named refusal and uses nothing read with the built id. On `"none"` (the person belongs to apps only), the host drops what it read with the built id.
+
+The screen starts the members and roles reads beside its own `/me` read when it already knows that the caller may read the list: from the host's answer for this scope, or from the host's org answer (`knownMe`). Otherwise it reads `/me` first, so a caller who may not read the list never causes a list read. The Activity tab is read only when it opens.
 
 ```tsx
 import { ScopedMembers, scopeMembersApi } from "@ajnacloud/ui/members";

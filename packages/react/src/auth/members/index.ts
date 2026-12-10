@@ -60,6 +60,8 @@ export {
   assignableRoles,
   can,
   checkScope,
+  orgScopeFor,
+  sameOrgScope,
   scopeParts,
   leastRole,
   pickScope,
