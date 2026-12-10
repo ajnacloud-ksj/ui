@@ -42,9 +42,9 @@ The page shows its own title (a level 1 heading). Do not add a second page title
 ## What it does
 
 - **Title** from the place: "Members of Acme Nurseries" or "Members of Plant Manager", with the host's `breadcrumb` and `media`.
-- **Tabs:** "Members" with the count, and "Activity". The activity is read when its tab opens, once.
+- **Tabs:** "Members" with the count, and "Activity". The activity is read when its tab opens, once. "Show older activity" reads the audit's next page and adds it below. The activity has no filters yet.
 - **Filters:** search by name or email, Role and Status. On the organisation's page, **App** shows one scope at a time: the organisation's own members, or one app's. The page never reads each app by itself.
-- **Rows:** the person, the role, the status (with "Invitation ends in 6 days"), and when and by whom they were added. "Added automatically (organisation owner)" shows only when the record says so.
+- **Rows:** the person ("(you)" on the caller's own row, when `/me` gives the caller's `sub`), the role, the status (with "Invitation ends in 6 days"), and when and by whom they were added. "Added automatically (organisation owner)" shows only when the record says so.
 - **Actions** in one menu per person: the role, Suspend access or Resume access, and Remove. Each asks first.
 - **Phone:** each row is a card, and the filters open in a sheet.
 
