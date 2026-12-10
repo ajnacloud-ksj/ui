@@ -26,6 +26,18 @@ describe("member times in words", () => {
     expect(inviteEnds(NOW + ahead, NOW)).toBe(words);
   });
 
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["not a number (an ISO string)", "2026-12-16T00:00:00Z"],
+    ["NaN", Number.NaN],
+    ["infinite", Number.POSITIVE_INFINITY],
+  ])(
+    "an invitation whose expiry is %s has no 'ends' line (never NaN)",
+    (_what, expires) => {
+      expect(inviteEnds(expires, NOW)).toBeNull();
+    },
+  );
+
   it.each<[string, string]>([
     ["Asha Verma", "AV"],
     ["ravi.kumar@acme.example", "RK"],

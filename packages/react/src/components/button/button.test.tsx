@@ -119,3 +119,20 @@ describe("Button", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+it("a disabled primary or destructive button uses the muted tokens, so it looks disabled in both themes (ui #96)", () => {
+  render(
+    <>
+      <Button disabled>Save the changes</Button>
+      <Button variant="destructive" disabled>
+        Remove
+      </Button>
+    </>,
+  );
+  for (const name of ["Save the changes", "Remove"]) {
+    const button = screen.getByRole("button", { name });
+    expect(button.className).toContain("disabled:bg-ajna-muted");
+    expect(button.className).toContain("disabled:text-ajna-muted-foreground");
+    expect(button.className).toContain("disabled:bg-none");
+  }
+});

@@ -38,13 +38,13 @@ export type ButtonProps =
 
 const variants = {
   primary:
-    "border border-black/[0.12] bg-ajna-primary text-ajna-primary-foreground bg-[linear-gradient(rgb(255_255_255_/_0.04),transparent)] shadow-[inset_0_1px_rgb(255_255_255_/_0.16),0_1px_2px_rgb(0_0_0_/_0.1)] [&:hover:not(:disabled)]:bg-[linear-gradient(rgb(0_0_0_/_0.08),rgb(0_0_0_/_0.08))]",
+    "border border-black/[0.12] bg-ajna-primary text-ajna-primary-foreground bg-[linear-gradient(rgb(255_255_255_/_0.04),transparent)] shadow-[inset_0_1px_rgb(255_255_255_/_0.16),0_1px_2px_rgb(0_0_0_/_0.1)] [&:hover:not(:disabled)]:bg-[linear-gradient(rgb(0_0_0_/_0.08),rgb(0_0_0_/_0.08))] disabled:border-ajna-border disabled:bg-ajna-muted disabled:bg-none disabled:text-ajna-muted-foreground disabled:shadow-none",
   secondary:
     "border border-ajna-border bg-ajna-secondary text-ajna-secondary-foreground [&:hover:not(:disabled)]:bg-ajna-accent",
   ghost:
     "bg-transparent text-ajna-foreground shadow-none [&:hover:not(:disabled)]:bg-ajna-accent",
   destructive:
-    "border border-black/[0.12] bg-ajna-destructive text-ajna-destructive-foreground bg-[linear-gradient(rgb(255_255_255_/_0.04),transparent)] [&:hover:not(:disabled)]:bg-[linear-gradient(rgb(0_0_0_/_0.08),rgb(0_0_0_/_0.08))]",
+    "border border-black/[0.12] bg-ajna-destructive text-ajna-destructive-foreground bg-[linear-gradient(rgb(255_255_255_/_0.04),transparent)] [&:hover:not(:disabled)]:bg-[linear-gradient(rgb(0_0_0_/_0.08),rgb(0_0_0_/_0.08))] disabled:border-ajna-border disabled:bg-ajna-muted disabled:bg-none disabled:text-ajna-muted-foreground disabled:shadow-none",
   "secondary-destructive":
     "border border-ajna-border bg-ajna-secondary text-ajna-destructive-text [&:hover:not(:disabled)]:border-ajna-destructive",
   outline:

@@ -75,6 +75,8 @@ export function ScopeMemberRow({
     !readOnly && can(me, "members.suspend") && m.status !== "invited";
   const canRemove = !readOnly && can(me, "members.remove");
   const status = STATUS[m.status as keyof typeof STATUS];
+  const ends =
+    m.status === "invited" ? inviteEnds(m.invite_expires_at, now) : null;
   const shown = m.name || m.email;
   const by = nameOf(m.granted_by);
   const grantedAt = seconds(m.granted_at);
@@ -140,14 +142,17 @@ export function ScopeMemberRow({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:flex-col sm:items-start">
         <span className="sr-only">Status: </span>
         {status ? (
-          <Badge variant={status.variant}>{status.label}</Badge>
+          <Badge
+            variant={status.variant}
+            className="h-auto px-2.5 py-[3px] font-bold"
+          >
+            {status.label}
+          </Badge>
         ) : (
           <span className="text-sm">{String(m.status)}</span>
         )}
-        {m.status === "invited" && m.invite_expires_at !== undefined && (
-          <span className="text-xs text-ajna-muted-foreground">
-            {inviteEnds(m.invite_expires_at, now)}
-          </span>
+        {ends && (
+          <span className="text-xs text-ajna-muted-foreground">{ends}</span>
         )}
       </div>
       <div className="flex basis-full flex-col text-sm sm:basis-auto">

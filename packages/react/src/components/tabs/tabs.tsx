@@ -58,7 +58,8 @@ const triggerStyles = cva(
     variants: {
       variant: {
         segmented: "rounded-ajna-md",
-        underline: "rounded-ajna-sm data-[active]:text-ajna-primary",
+        underline:
+          "rounded-ajna-sm data-[active]:font-semibold data-[active]:text-ajna-foreground",
       },
       size: {
         sm: "h-[1.375rem] gap-1 px-2 text-xs leading-4",
@@ -94,7 +95,7 @@ const indicatorStyles = cva(
       variant: {
         segmented:
           "left-0 top-0 h-[var(--active-tab-height)] w-[var(--active-tab-width)] translate-x-[var(--active-tab-left)] translate-y-[var(--active-tab-top)] rounded-ajna-md border border-solid border-ajna-border bg-ajna-background shadow-sm",
-        underline: "bg-ajna-primary",
+        underline: "bg-ajna-foreground",
       },
       orientation: { horizontal: "", vertical: "" },
     },

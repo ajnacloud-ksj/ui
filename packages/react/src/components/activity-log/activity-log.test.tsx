@@ -218,3 +218,10 @@ it("marks a refused or failed change only when the entry says so", () => {
   });
   expect(screen.getAllByText("Refused")).toHaveLength(1);
 });
+
+it("draws Details as a link, in the link colour (the approved boards)", () => {
+  show();
+  const toggle = within(roleChange()).getByRole("button", { name: "Details" });
+  expect(toggle.className).toContain("text-ajna-link");
+  expect(toggle.className).not.toContain("text-ajna-primary");
+});

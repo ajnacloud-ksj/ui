@@ -351,3 +351,19 @@ describe("the step-up banner's Sign in again action (the host's)", () => {
     expect(onSignInAgain).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Roles words (the coordinator's two text fixes)", () => {
+  it("the step-up banner says roles, not members", async () => {
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
+    const text = byId("role-builder-reauth")?.textContent ?? "";
+    expect(text).toContain("Sign in again to change roles");
+    expect(text).not.toContain("members");
+  });
+
+  it("shows each role's name capitalised, as on the Members page", async () => {
+    await show(fakeApi(ADMIN));
+    expect(byId("role-picker")?.textContent).toContain("Picker");
+    expect(byId("role-picker")?.textContent).not.toMatch(/\bpicker\b/);
+    expect(byId("role-admin")?.textContent).toContain("Admin");
+  });
+});

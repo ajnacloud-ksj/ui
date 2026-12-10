@@ -84,7 +84,7 @@ export function SettingsFields({
         <Button
           size="sm"
           variant="ghost"
-          className="text-ajna-primary"
+          className="text-ajna-link"
           onClick={() => onClear(field)}
           data-testid={`org-settings-clear-${field}`}
         >
