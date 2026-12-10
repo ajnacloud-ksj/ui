@@ -13,6 +13,7 @@
   "rate_limited",
   "request_expired",
   "session_expired",
+  "sign_in_blocked",
   "step_in_progress",
   "token_invalid",
   "unavailable"
