@@ -320,3 +320,23 @@ it("never says the internal word on the screen", async () => {
   await userEvent.click(button("role-builder-new"));
   expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
 });
+
+describe("the step-up banner's Sign in again action (the host's)", () => {
+  it("shows a Sign in again button when the host gives onSignInAgain, and calls it", async () => {
+    const onSignInAgain = vi.fn();
+    render(
+      <RoleBuilder
+        api={fakeApi({ ...ADMIN, step_up_until: NOW - 1 })}
+        scope={SCOPE}
+        label="Pharma QR"
+        nowSeconds={() => NOW}
+        onSignInAgain={onSignInAgain}
+      />,
+    );
+    const banner = await screen.findByTestId("role-builder-reauth");
+    await userEvent.click(
+      within(banner).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(onSignInAgain).toHaveBeenCalledTimes(1);
+  });
+});

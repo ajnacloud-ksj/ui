@@ -468,3 +468,27 @@ describe("PR 5: older activity, names, and (you)", () => {
     expect(within(rowOf("ravi@acme.example")).queryByText("(you)")).toBeNull();
   });
 });
+
+describe("ScopedMembers passes onSignInAgain to the screen", () => {
+  it("the step-up banner's button calls the host", async () => {
+    const onSignInAgain = vi.fn();
+    const api = fakeApi();
+    vi.mocked(api.me).mockImplementation(async (scope: string) => ({
+      ...me(scope),
+      step_up_until: NOW - 1,
+    }));
+    render(
+      <ScopedMembers
+        api={api}
+        place={{ kind: "org", org: "acme" }}
+        nowSeconds={nowSeconds}
+        onSignInAgain={onSignInAgain}
+      />,
+    );
+    const banner = await screen.findByTestId("scope-members-reauth");
+    await userEvent.click(
+      within(banner).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(onSignInAgain).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -221,4 +221,30 @@ describe("changes", () => {
 it("never says the internal word on the screen", async () => {
   await show(fakeApi());
   expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
+});
+
+describe("the step-up banner's Sign in again action (the host's)", () => {
+  it("shows a Sign in again button when the host gives onSignInAgain, and calls it", async () => {
+    const onSignInAgain = vi.fn();
+    render(
+      <OrgSettingsScreen
+        api={fakeApi({ ...ADMIN, step_up_until: NOW - 1 })}
+        scope={SCOPE}
+        label="Acme"
+        nowSeconds={() => NOW}
+        onSignInAgain={onSignInAgain}
+      />,
+    );
+    const banner = await screen.findByTestId("org-settings-reauth");
+    await userEvent.click(
+      within(banner).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(onSignInAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the prop the banner has no button (as before)", async () => {
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
+    const banner = screen.getByTestId("org-settings-reauth");
+    expect(within(banner).queryByRole("button")).toBeNull();
+  });
 });
