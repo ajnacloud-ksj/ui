@@ -1,0 +1,49 @@
+---
+title: Page Header
+description: The top of a page, with its place, title, purpose and main actions.
+---
+
+import { PageHeaderExample } from "@/examples/page-header/page-header-example";
+
+<ComponentPreview>
+  <PageHeaderExample />
+</ComponentPreview>
+
+<include>../../../examples/page-header/page-header-example.tsx</include>
+
+## Usage
+
+Complete [Installation](/docs/installation) once.
+
+### Barrel
+
+```tsx
+import { PageHeader } from "@ajnacloud/ui";
+```
+
+### Granular
+
+```tsx
+import { PageHeader } from "@ajnacloud/ui/page-header";
+```
+
+Use one PageHeader at the top of each page. The title is the page's only `h1`. The description is one line that says what the page is for. Do not repeat the title in it.
+
+## Accessibility
+
+- The title renders as the page's `h1`.
+- The breadcrumb is placed in a `nav` with the name "Breadcrumb", before the title.
+- The media is decorative. PageHeader hides it from screen readers, so put its meaning in the title.
+
+## API reference
+
+| Prop          | Type              | Default | Description                                                          |
+| ------------- | ----------------- | ------- | -------------------------------------------------------------------- |
+| `title`       | `string`          | -       | Required. The page's `h1`.                                           |
+| `description` | `React.ReactNode` | -       | One line that says what the page is for.                             |
+| `count`       | `number`          | -       | The total in the set the page lists, shown after the title. 0 shows. |
+| `media`       | `React.ReactNode` | -       | Decorative artwork before the title, for example an app icon.        |
+| `breadcrumb`  | `React.ReactNode` | -       | The trail to the page, usually a Breadcrumb.                         |
+| `actions`     | `React.ReactNode` | -       | The page's main actions.                                             |
+
+PageHeader renders a `div`, forwards a `HTMLDivElement` ref, and accepts native div props.
