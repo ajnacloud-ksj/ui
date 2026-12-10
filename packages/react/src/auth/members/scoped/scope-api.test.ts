@@ -201,7 +201,7 @@ describe("scopeMembersApi", () => {
       expected_version: 0,
     });
     await api.roleVersions("app:acme:pharma_qr", "packer");
-    await api.capabilityMenu("pharma_qr");
+    await api.capabilityMenu("pharma_qr", "acme");
     expect(
       fetch.mock.calls.map(([url, init]) => [init?.method, url, init?.body]),
     ).toEqual([
@@ -219,7 +219,11 @@ describe("scopeMembersApi", () => {
         "/api/v1/scopes/app%3Aacme%3Apharma_qr/roles/packer/versions?env=dev",
         undefined,
       ],
-      ["GET", "/api/v1/apps/pharma_qr/capability-menu?env=dev", undefined],
+      [
+        "GET",
+        "/api/v1/apps/pharma_qr/capability-menu?org=acme&env=dev",
+        undefined,
+      ],
     ]);
   });
 

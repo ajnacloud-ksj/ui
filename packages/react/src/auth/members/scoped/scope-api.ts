@@ -153,7 +153,9 @@ export interface ScopeMembersApi {
     input: RoleInput,
   ): Promise<RoleDefinition>;
   /** The app's generated capability menu; `appNs` is read from a received app scope id. */
-  capabilityMenu(appNs: string): Promise<CapabilityMenu>;
+  /** The app's capability menu. The cockpit keys this route by the org (`?org=`), so the
+   *  org is required: without it the platform refuses (422 unknown_scope). */
+  capabilityMenu(appNs: string, org: string): Promise<CapabilityMenu>;
 }
 
 export type ScopeMembersFetch = PlatformFetch;
@@ -281,9 +283,9 @@ export function scopeMembersApi(
         scopePath(scope, `/roles/${encodeURIComponent(name)}`),
         input,
       ),
-    capabilityMenu: (appNs) =>
+    capabilityMenu: (appNs, org) =>
       read<CapabilityMenu>(
-        `${apiBase}/v1/apps/${encodeURIComponent(appNs)}/capability-menu`,
+        `${apiBase}/v1/apps/${encodeURIComponent(appNs)}/capability-menu?${new URLSearchParams({ org }).toString()}`,
       ),
   };
 }
