@@ -229,6 +229,10 @@
       "types": "./dist/pagination.d.ts",
       "import": "./dist/pagination.js"
     },
+    "./activity-log": {
+      "types": "./dist/activity-log.d.ts",
+      "import": "./dist/activity-log.js"
+    },
     "./alert-dialog": {
       "types": "./dist/alert-dialog.d.ts",
       "import": "./dist/alert-dialog.js"

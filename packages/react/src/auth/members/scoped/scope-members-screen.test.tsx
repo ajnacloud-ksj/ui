@@ -187,7 +187,7 @@ describe("a failed audit read stays in its own panel", () => {
     });
     await waitFor(() =>
       expect(byId("scope-members-audit")?.textContent).toContain(
-        "member.invite",
+        "A person who is not a member now invited a person who is not a member now.",
       ),
     );
   });
