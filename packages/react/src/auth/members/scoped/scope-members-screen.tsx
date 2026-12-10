@@ -358,14 +358,30 @@ export function ScopeMembersScreen({
     );
 
   const { me, viaOrg, members, roles, audit } = load.data;
+  // An ACTIVE record here (this scope's own answer) without members.read: a member or viewer,
+  // e.g. the invited colleague after the accept, opening the invitation mail's link again
+  // (record 2, A.4). Say what is true and how to open it; never only "no permission".
   if (!members || !roles)
     return (
-      <Banner
-        variant="neutral"
-        data-testid="scope-members-no-permission"
-        title={title}
-        description="You do not have the permission to see the members here."
-      />
+      <section className="space-y-2" aria-label="Members">
+        {acceptedBanner || (
+          <div className="space-y-2" data-testid="scope-members-member">
+            <Banner
+              variant="neutral"
+              title={`You are a member of ${label}.`}
+              description={`Your role here is ${me.role_name}. Seeing the members needs a role that manages them.`}
+            />
+            <a
+              className="text-sm font-medium underline"
+              href={openHref}
+              data-testid="scope-members-open"
+            >
+              {`Open ${label}`}
+            </a>
+          </div>
+        )}
+        {noticeBanner}
+      </section>
     );
 
   const fresh = stepUpFresh(me, now);

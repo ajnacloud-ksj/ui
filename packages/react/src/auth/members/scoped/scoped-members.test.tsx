@@ -46,8 +46,8 @@ describe("ScopedMembers: the scope id comes only from the API", () => {
     const api = fakeApi(SCOPES);
     render(<ScopedMembers api={api} place={{ kind: "org", org: "acme" }} />);
     expect(
-      (await screen.findByTestId("scope-members-no-permission")).textContent,
-    ).toContain("Members: Acme");
+      (await screen.findByTestId("scope-members-member")).textContent,
+    ).toContain("You are a member of Acme.");
     expect(api.scopes).toHaveBeenCalledWith("acme");
     expect(api.me).toHaveBeenCalledWith("org:acme");
   });
@@ -60,7 +60,7 @@ describe("ScopedMembers: the scope id comes only from the API", () => {
         place={{ kind: "app", org: "acme", app: "pharma-qr" }}
       />,
     );
-    await screen.findByTestId("scope-members-no-permission");
+    await screen.findByTestId("scope-members-member");
     expect(api.me).toHaveBeenCalledWith("app:acme:pharma_qr");
   });
 
@@ -87,8 +87,8 @@ describe("ScopedMembers: the scope id comes only from the API", () => {
     const api = fakeApi(new Error("the platform must not list scopes"));
     render(<ScopedMembers api={api} place={{ kind: "platform" }} />);
     expect(
-      (await screen.findByTestId("scope-members-no-permission")).textContent,
-    ).toContain("Members: Platform");
+      (await screen.findByTestId("scope-members-member")).textContent,
+    ).toContain("You are a member of Platform.");
     expect(api.scopes).not.toHaveBeenCalled();
     expect(api.me).toHaveBeenCalledWith("platform");
   });

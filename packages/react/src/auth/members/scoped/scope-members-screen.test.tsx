@@ -219,10 +219,10 @@ describe("what can() shows", () => {
     );
   });
 
-  it("shows an explicit no-permission state without members.read, and never asks for the list", async () => {
+  it("an active record without members.read is the member state, and never asks for the list", async () => {
     const api = fakeApi({ ...ADMIN, capabilities: [] });
     await show(api);
-    expect(byId("scope-members-no-permission")).not.toBeNull();
+    expect(byId("scope-members-member")).not.toBeNull();
     expect(api.members).not.toHaveBeenCalled();
   });
 
