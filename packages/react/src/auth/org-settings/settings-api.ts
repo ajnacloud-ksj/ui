@@ -14,6 +14,7 @@ import {
   type PlatformClientOptions,
   platformSend,
   SIGN_IN_ENDED_MESSAGE,
+  UNEXPECTED_ANSWER_MESSAGE,
 } from "../shared/platform-request";
 import {
   LOGO_MAX_BYTES,
@@ -108,8 +109,7 @@ const MESSAGES: Record<
 /** The sentence for an error from this client (or any other thrown value). */
 export function orgSettingsErrorMessage(error: unknown): string {
   if (error instanceof OrgSettingsError) {
-    if (error.code === "unexpected")
-      return `Unexpected answer from the platform (${error.raw ?? "no code"}).`;
+    if (error.code === "unexpected") return UNEXPECTED_ANSWER_MESSAGE;
     if (error.code === "invalid_value")
       return `The platform did not accept the value of "${error.field ?? "a field"}". Correct it, then save again.`;
     return MESSAGES[error.code];

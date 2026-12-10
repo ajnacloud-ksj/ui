@@ -32,6 +32,11 @@ export const SIGN_IN_REQUIRED = "SIGN_IN_REQUIRED";
 /** The sentence for `sign_in_required`, the same in every platform screen. */
 export const SIGN_IN_ENDED_MESSAGE = "Your sign-in has ended. Sign in again.";
 
+/** The sentence for an answer outside a client's contract. The server's own code stays on the
+ *  error (for the page's attribute and log), never in the text a person reads. */
+export const UNEXPECTED_ANSWER_MESSAGE =
+  "The platform gave an answer this page does not know. Try again in a few minutes.";
+
 /** Builds the caller's own error type from a code, the HTTP status and the raw server code. */
 export type ErrorFactory<E extends Error> = (
   code: string,

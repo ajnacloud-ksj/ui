@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { UNEXPECTED_ANSWER_MESSAGE } from "../../shared/platform-request";
 import {
   loadScopeEnv,
   scopeMembersApi,
@@ -234,7 +235,7 @@ describe("scopeMembersApi", () => {
     });
   });
 
-  it("names a code outside the contract instead of mapping it", async () => {
+  it("keeps a code outside the contract on the error, never mapped and never in the text", async () => {
     const api = scopeMembersApi({
       env: "dev",
       apiBase: "",
@@ -242,9 +243,7 @@ describe("scopeMembersApi", () => {
     });
     const error = await api.me("org:acme").catch((e: unknown) => e);
     expect(error).toMatchObject({ code: "unexpected", raw: "kaboom" });
-    expect(scopeMembersErrorMessage(error)).toBe(
-      "Unexpected answer from the platform (kaboom).",
-    );
+    expect(scopeMembersErrorMessage(error)).toBe(UNEXPECTED_ANSWER_MESSAGE);
   });
 
   it("reports no answer as a network error", async () => {

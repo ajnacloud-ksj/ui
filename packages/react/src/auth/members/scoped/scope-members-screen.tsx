@@ -6,9 +6,12 @@ import { Table } from "@/components/table";
 
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
 import {
+  isSlowAnswer,
   type ScopeMembersApi,
   ScopeMembersError,
+  scopeMembersErrorCode,
   scopeMembersErrorMessage,
+  SLOW_CHANGE_MESSAGE,
 } from "./scope-api";
 import type {
   AuditPage,
@@ -31,6 +34,32 @@ import {
 import { STEP_UP_TICK_MS, systemClock, useClock } from "./use-clock";
 
 export { STEP_UP_TICK_MS };
+
+/** After this long without the first answer, "Loading members…" says "Still loading…". */
+export const STILL_LOADING_AFTER_MS = 8000;
+
+/** A notice above the list; `code` goes on the banner's attribute, never in its text. */
+interface Notice {
+  text: string;
+  code: string | null;
+  slow: boolean;
+}
+
+/** The ONE log line of a failed call: the code a person never reads, for the reports. */
+function logFailure(what: string, error: unknown): void {
+  console.error(`Members: ${what} failed (${scopeMembersErrorCode(error)})`);
+}
+
+/** The notice for a change that failed: a slow answer says to check the list (it may be done). */
+function changeNotice(error: unknown, text: (e: unknown) => string): Notice {
+  logFailure("a change", error);
+  const slow = isSlowAnswer(error);
+  return {
+    text: slow ? SLOW_CHANGE_MESSAGE : text(error),
+    code: scopeMembersErrorCode(error),
+    slow,
+  };
+}
 
 export interface ScopeMembersScreenProps {
   api: ScopeMembersApi;
@@ -201,7 +230,11 @@ export function ScopeMembersScreen({
 }: ScopeMembersScreenProps) {
   const badScope = scopeProblem(scope);
   const [load, setLoad] = useState<Load | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  /** The scope whose first read has run past STILL_LOADING_AFTER_MS. */
+  const [slowScope, setSlowScope] = useState<ScopeId | null>(null);
+  /** Only the newest read's answer is shown: a late answer of an earlier read is dropped. */
+  const readSeq = useRef(0);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [inviting, setInviting] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -235,15 +268,24 @@ export function ScopeMembersScreen({
           : how === "members"
             ? "fresh"
             : how;
+      const seq = ++readSeq.current;
       loadScope(api, scope, orgScope, knownMe, after).then(
         (data) => {
+          if (seq !== readSeq.current) return;
           answerRef.current = { scope, me: data.me, viaOrg: data.viaOrg };
           setLoad({ scope, state: "ready", data });
           // The audit trail is read once, after the screen shows (never retried by itself).
           if (data.audit.state === "loading")
             void readAudit(api, scope).then(setAudit);
         },
-        (error: unknown) => setLoad({ scope, state: "failed", error }),
+        (error: unknown) => {
+          if (seq !== readSeq.current) return;
+          if (!(
+            error instanceof ScopeMembersError && error.code === "not_member"
+          ))
+            logFailure("the list read", error);
+          setLoad({ scope, state: "failed", error });
+        },
       );
     },
     [api, scope, orgScope, knownMe, badScope, setAudit],
@@ -251,6 +293,14 @@ export function ScopeMembersScreen({
   // The first read of this load only (a later knownMe from the host does not re-run it).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => reload("load"), [api, scope, orgScope, badScope]);
+
+  const waiting = !badScope && (!load || load.scope !== scope);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlowScope(scope), STILL_LOADING_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, scope]);
+  const stillLoading = waiting && slowScope === scope;
 
   /** "Try again" in the audit panel: ONE more audit read; the rest of the screen stays. */
   const retryAudit = useCallback(() => {
@@ -267,13 +317,15 @@ export function ScopeMembersScreen({
           await request.run();
           setNotice(null);
         } catch (error) {
-          setNotice(scopeMembersErrorMessage(error));
+          setNotice(changeNotice(error, scopeMembersErrorMessage));
         }
         reload(request.keepsMe ? "members" : "fresh");
       },
     });
 
-  /** Accept the caller's own invitation here; any refusal is its own notice. */
+  /** Accept the caller's own invitation here; any refusal is its own notice. A slow answer
+   *  (the accept may have been done) says so and reads this scope again: the person ends
+   *  either accepted or looking at the true state, never at a guess. */
   const accept = () =>
     api.accept(scope).then(
       () => {
@@ -281,7 +333,11 @@ export function ScopeMembersScreen({
         setAccepted(true);
         reload("fresh");
       },
-      (error: unknown) => setNotice(acceptMessage(error)),
+      (error: unknown) => {
+        const next = changeNotice(error, acceptMessage);
+        setNotice(next);
+        if (next.slow) reload("fresh");
+      },
     );
   // The hint goes with the button wherever the button shows (the via-org state too: an owner
   // who has just invited itself is not a member yet, and the cockpit's /me says 404 for it).
@@ -310,9 +366,10 @@ export function ScopeMembersScreen({
   );
   const noticeBanner = notice && (
     <Banner
-      variant="destructive"
+      variant={notice.slow ? "warning" : "destructive"}
       data-testid="scope-members-notice"
-      title={notice}
+      data-error-code={notice.code ?? undefined}
+      title={notice.text}
     />
   );
 
@@ -327,7 +384,11 @@ export function ScopeMembersScreen({
       />
     );
   if (!load || load.scope !== scope)
-    return accepted ? <>{acceptedBanner}</> : <p>Loading members…</p>;
+    return accepted ? (
+      <>{acceptedBanner}</>
+    ) : (
+      <p>{stillLoading ? "Still loading…" : "Loading members…"}</p>
+    );
   if (
     load.state === "failed" &&
     load.error instanceof ScopeMembersError &&
@@ -349,12 +410,17 @@ export function ScopeMembersScreen({
     );
   if (load.state === "failed")
     return (
-      <Banner
-        variant="destructive"
-        data-testid="scope-members-error"
-        title={title}
-        description={scopeMembersErrorMessage(load.error)}
-      />
+      <section className="space-y-3" aria-label="Members">
+        {acceptedBanner}
+        <Banner
+          variant="destructive"
+          data-testid="scope-members-error"
+          data-error-code={scopeMembersErrorCode(load.error)}
+          title={title}
+          description={scopeMembersErrorMessage(load.error)}
+        />
+        {noticeBanner}
+      </section>
     );
 
   const { me, viaOrg, members, roles, audit } = load.data;
@@ -455,13 +521,7 @@ export function ScopeMembersScreen({
             .join(" · ")}
         />
       )}
-      {notice && (
-        <Banner
-          variant="destructive"
-          data-testid="scope-members-notice"
-          title={notice}
-        />
-      )}
+      {noticeBanner}
       <Table>
         <Table.Header>
           <Table.Row>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { UNEXPECTED_ANSWER_MESSAGE } from "../shared/platform-request";
 import {
   peopleApi,
   PeopleError,
@@ -83,9 +84,8 @@ describe("peopleApi", () => {
       fetch: fakeFetch(500, { code: "x9" }),
     });
     const error = await api.people().catch((e: unknown) => e);
-    expect(peopleErrorMessage(error)).toBe(
-      "Unexpected answer from the platform (x9).",
-    );
+    expect(error).toMatchObject({ raw: "x9" });
+    expect(peopleErrorMessage(error)).toBe(UNEXPECTED_ANSWER_MESSAGE);
   });
 });
 
