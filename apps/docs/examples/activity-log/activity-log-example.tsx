@@ -2,8 +2,10 @@
 
 import { type ActivityItem, ActivityLog } from "@ajnacloud/ui";
 
+// A fixed clock and zone: the server and the browser render the same times.
+const NOW = new Date("2026-12-10T12:00:00Z");
 const minutesAgo = (m: number) =>
-  new Date(Date.now() - m * 60_000).toISOString();
+  new Date(NOW.getTime() - m * 60_000).toISOString();
 
 const items: ActivityItem[] = [
   {
@@ -35,6 +37,8 @@ export function ActivityLogExample() {
     <ActivityLog
       label="Activity"
       dayHeadingLevel={3}
+      now={() => NOW}
+      timeZone="UTC"
       items={items}
       empty={<p>No changes yet.</p>}
     />

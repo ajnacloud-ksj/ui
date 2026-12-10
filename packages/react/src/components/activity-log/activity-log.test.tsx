@@ -110,6 +110,24 @@ it("opens the details on demand, with the ids to copy", async () => {
   expect(screen.getByRole("button", { name: "Copy ids" })).toBeTruthy();
 });
 
+it("lets a sentence take its own line on a narrow screen (never squeezed beside the time)", () => {
+  show();
+  const sentence = screen.getByText(
+    "ravi@acme.example invited sam@acme.example as Member.",
+  );
+  expect(sentence.style.flex).toBe("1 1 24rem");
+});
+
+it("names the copy button in visible words", async () => {
+  show();
+  await userEvent.click(screen.getByRole("button", { name: "Details" }));
+  const label = screen
+    .getByRole("button", { name: "Copy ids" })
+    .querySelector("[data-ajna-component='copy-button-label']");
+  expect(label?.textContent).toBe("Copy ids");
+  expect(label?.className).not.toContain("sr-only");
+});
+
 it("offers Details only where there is something to show", () => {
   show();
   expect(screen.getAllByRole("button", { name: "Details" })).toHaveLength(1);

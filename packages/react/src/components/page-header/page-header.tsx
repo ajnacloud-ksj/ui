@@ -63,7 +63,13 @@ export const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
           </nav>
         )}
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex min-w-0 flex-1 basis-80 items-center gap-3.5">
+          {/* flex 1 1 20rem: on a narrow screen the actions wrap below the title (a
+              flex-1 class would set the basis to 0 and squeeze the title). */}
+          <div
+            data-slot="page-header-title"
+            className="flex min-w-0 items-center gap-3.5"
+            style={{ flex: "1 1 20rem" }}
+          >
             {media != null && (
               <div
                 aria-hidden="true"

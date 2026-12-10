@@ -77,7 +77,12 @@ function Entry({
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-        <p className="m-0 min-w-0 flex-1 basis-96 leading-relaxed">
+        {/* flex 1 1 24rem: on a narrow screen the sentence takes its own line, and the
+            place, time and Details wrap below it (a flex-1 class would set the basis to 0). */}
+        <p
+          className="m-0 min-w-0 leading-relaxed"
+          style={{ flex: "1 1 24rem" }}
+        >
           {item.sentence}
         </p>
         {item.outcome && item.outcome !== "ok" && (
@@ -136,8 +141,11 @@ function Entry({
                   value={item.ids.join("\n")}
                   copyLabel="Copy ids"
                   copiedLabel="Ids copied"
-                  aria-label="Copy ids"
-                />
+                  variant="secondary"
+                  size="sm"
+                >
+                  Copy ids
+                </CopyButton>
               </dd>
             </div>
           ) : null}
