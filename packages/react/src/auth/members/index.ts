@@ -36,7 +36,7 @@ export type {
 // The scope-based Members screen (roles and membership, §14/§14a): one screen for the platform,
 // an org or an app in an org. It replaces MembersBlock when its hosts move to the scope API.
 export { ScopedMembers } from "./scoped/scoped-members";
-export type { ScopedMembersProps } from "./scoped/scoped-members";
+export type { KnownScopes, ScopedMembersProps } from "./scoped/scoped-members";
 export {
   ScopeMembersScreen,
   STEP_UP_TICK_MS,
