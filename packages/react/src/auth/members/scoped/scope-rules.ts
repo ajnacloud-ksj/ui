@@ -28,7 +28,9 @@ export class ScopeContractError extends Error {
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const APP_PART = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
-/** The parts of a scope id received from the API (read, never built). */
+/** The parts of a scope id received from the API. A scope id is read from the API; the one
+ *  exception is the org's own id, built only through orgScopeFor and checked by the host with
+ *  sameOrgScope when the API's list arrives. */
 export interface ScopeParts {
   kind: ScopeKind;
   /** The org slug, for an org or app scope. */
@@ -37,7 +39,7 @@ export interface ScopeParts {
   appNs?: string;
 }
 
-/** Reads a scope id received from the API. It never builds one. */
+/** Reads a scope id received from the API. It never builds one (see orgScopeFor). */
 export function scopeParts(raw: ScopeId): ScopeParts {
   if (raw === "platform") return { kind: "platform" };
   const parts = raw.split(":");
@@ -54,6 +56,36 @@ export function scopeParts(raw: ScopeId): ScopeParts {
     "unknown_scope",
     `"${raw}" is not a scope (platform, org:<org>, app:<org>:<app>).`,
   );
+}
+
+/**
+ * The ONE scope id a host may build: the org's own, `org:<org>`, from the org slug, so the
+ * org's /me can start beside `GET /v1/scopes` (there is no builder for an app or the
+ * platform). A slug the grammar does not allow is refused by name. The host must check the
+ * built id with sameOrgScope when the list arrives; on "other" it shows a named refusal and
+ * uses nothing read with the built id.
+ */
+export function orgScopeFor(org: string): ScopeId {
+  if (!SLUG.test(org))
+    throw new ScopeContractError(
+      "unknown_scope",
+      `"${org}" is not an org slug, so no org scope id is built from it.`,
+    );
+  return `org:${org}`;
+}
+
+/**
+ * Checks a built org scope id against the API's list: "same" (the list's one org entry has
+ * this id), "other" (its org entry differs, or there is more than one), or "none" (the list
+ * has no org entry: the person belongs to apps only).
+ */
+export function sameOrgScope(
+  built: ScopeId,
+  scopes: readonly ScopeEntry[],
+): "same" | "other" | "none" {
+  const orgs = scopes.filter((entry) => entry.kind === "org");
+  if (orgs.length === 0) return "none";
+  return orgs.length === 1 && orgs[0].scope === built ? "same" : "other";
 }
 
 /** Checks a scope id received from the API; returns its kind. */

@@ -232,6 +232,35 @@ function acceptMessage(error: unknown): string {
   return scopeMembersErrorMessage(error);
 }
 
+/**
+ * Whether this load already knows that the caller may read the list, before its own /me
+ * answers: the host's answer for this scope, or the host's org answer (an org admin reads
+ * every app's list through the org). Only then do the lists start beside /me. Otherwise /me
+ * comes first: a caller who may not read the list never causes a list read.
+ */
+function listReadableAtStart(
+  scope: ScopeId,
+  orgScope: ScopeId | undefined,
+  known: readonly KnownAnswer[] | undefined,
+  after: "load" | "fresh" | { me: Me; viaOrg: boolean },
+): boolean {
+  if (typeof after === "object") return can(after.me, "members.read");
+  const readable = (s: ScopeId | undefined) => {
+    const given = s ? known?.find((m) => m.scope === s) : undefined;
+    return (
+      given !== undefined && !("refused" in given) && can(given, "members.read")
+    );
+  };
+  // After a change in this scope its own answer is read again, so only the org's can say.
+  return (after === "load" && readable(scope)) || readable(orgScope);
+}
+
+/** Both lists, started together; a failure is kept (not thrown) until the caller's answer
+ *  says the list is theirs to see. */
+function readLists(api: ScopeMembersApi, scope: ScopeId) {
+  return Promise.allSettled([api.members(scope), api.roles(scope)]);
+}
+
 /** ``kept``: the caller's answer is unchanged (after an invite), so only the lists are read. */
 async function loadScope(
   api: ScopeMembersApi,
@@ -240,17 +269,26 @@ async function loadScope(
   known: readonly KnownAnswer[] | undefined,
   after: "load" | "fresh" | { me: Me; viaOrg: boolean },
 ) {
+  // Started before /me answers, when the list is known to be readable (see above).
+  const early = listReadableAtStart(scope, orgScope, known, after)
+    ? readLists(api, scope)
+    : null;
   const { me, viaOrg } =
     typeof after === "object"
       ? after
       : await readMe(api, scope, orgScope, known, after === "fresh");
   const readMembers = can(me, "members.read");
   // The audit is not read here: the Activity tab reads it when it opens (the list never
-  // waits for it).
-  const [members, roles] = await Promise.all([
-    readMembers ? api.members(scope) : null,
-    readMembers ? api.roles(scope) : null,
-  ]);
+  // waits for it). The caller's own answer decides whether the lists are shown.
+  let members: Membership[] | null = null;
+  let roles: RoleDefinition[] | null = null;
+  if (readMembers) {
+    const [m, r] = await (early ?? readLists(api, scope));
+    if (m.status === "rejected") throw m.reason;
+    if (r.status === "rejected") throw r.reason;
+    members = m.value;
+    roles = r.value;
+  }
   const audit: AuditState = can(me, "audit.read")
     ? { state: "idle" }
     : { state: "none" };
