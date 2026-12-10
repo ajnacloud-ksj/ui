@@ -94,7 +94,7 @@ describe("a read that the relay could not finish is tried once more", () => {
       (api) => api.roles("org:acme"),
       (api) => api.audit("org:acme"),
       (api) => api.roleVersions("org:acme", "viewer"),
-      (api) => api.capabilityMenu("acme_plantmanager"),
+      (api) => api.capabilityMenu("acme_plantmanager", "acme"),
     ];
     for (const read of reads) {
       const fetch = answers(

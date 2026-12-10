@@ -112,7 +112,7 @@ describe("what is shown", () => {
   it("lists the base roles read-only and the org's roles with their labels and version", async () => {
     const api = fakeApi(ADMIN);
     await show(api);
-    expect(api.capabilityMenu).toHaveBeenCalledWith("pharma_qr");
+    expect(api.capabilityMenu).toHaveBeenCalledWith("pharma_qr", "acme");
     expect(byId("role-admin-edit")).toBeNull();
     expect(byId("role-admin")?.textContent).toContain("Base role");
     expect(byId("role-picker")?.textContent).toContain(
@@ -145,6 +145,17 @@ describe("what is shown", () => {
     expect(byId("role-builder-error")?.textContent).toContain(
       "another environment",
     );
+  });
+
+  it("names the read that failed when the capability menu is refused, never 'does not exist'", async () => {
+    const api = fakeApi(ADMIN);
+    api.capabilityMenu = vi.fn(async () => {
+      throw new ScopeMembersError("unknown_scope", 422);
+    });
+    await show(api);
+    const text = byId("role-builder-error")?.textContent ?? "";
+    expect(text).toContain("The app's list of capabilities could not load.");
+    expect(text).not.toContain("does not exist");
   });
 
   it("shows a refusal when the person can neither read nor define", async () => {

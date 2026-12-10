@@ -48,18 +48,31 @@ type Load =
   | { scope: ScopeId; state: "ready"; data: Loaded };
 
 /** The app namespace of a received app scope id, or an error message. */
-function appNsOf(scope: ScopeId): { appNs: string } | { problem: string } {
+function appNsOf(
+  scope: ScopeId,
+): { appNs: string; org: string } | { problem: string } {
   try {
     const parts = scopeParts(scope);
-    if (parts.kind !== "app" || !parts.appNs)
+    if (parts.kind !== "app" || !parts.appNs || !parts.org)
       return { problem: "Roles are defined for one app in an org." };
-    return { appNs: parts.appNs };
+    return { appNs: parts.appNs, org: parts.org };
   } catch (error) {
     return { problem: error instanceof Error ? error.message : String(error) };
   }
 }
 
-async function loadRoles(api: ScopeMembersApi, scope: ScopeId, appNs: string) {
+/** The capability menu failed: the screen names that read, not the scope. */
+class MenuReadError extends Error {
+  constructor(readonly cause: unknown) {
+    super("The app's list of capabilities could not load.");
+  }
+}
+
+async function loadRoles(
+  api: ScopeMembersApi,
+  scope: ScopeId,
+  app: { appNs: string; org: string },
+) {
   const me = await api.me(scope).catch((error: unknown) => {
     // No record here (404 not_member): roles and the menu are still readable (an operator
     // reads them, §14d.8); the server answers each read for itself.
@@ -71,7 +84,9 @@ async function loadRoles(api: ScopeMembersApi, scope: ScopeId, appNs: string) {
     throw new ScopeMembersError("forbidden", 403);
   const [roles, menu] = await Promise.all([
     api.roles(scope),
-    api.capabilityMenu(appNs),
+    api.capabilityMenu(app.appNs, app.org).catch((error: unknown) => {
+      throw new MenuReadError(error);
+    }),
   ]);
   return { me, roles, menu };
 }
@@ -104,7 +119,9 @@ export function RoleBuilder({
   onSignInAgain,
 }: RoleBuilderProps) {
   const target = appNsOf(scope);
-  const appNs = "appNs" in target ? target.appNs : null;
+  const app = "appNs" in target ? target : null;
+  const appNs = app?.appNs ?? null;
+  const appOrg = app?.org ?? null;
   const [load, setLoad] = useState<Load | null>(null);
   const [editing, setEditing] = useState<RoleDefinition | "new" | null>(null);
   const [history, setHistory] = useState<string | null>(null);
@@ -113,8 +130,8 @@ export function RoleBuilder({
   const now = useClock(nowSeconds);
 
   const reload = useCallback(() => {
-    if (!appNs) return;
-    loadRoles(api, scope, appNs).then(
+    if (!appNs || !appOrg) return;
+    loadRoles(api, scope, { appNs, org: appOrg }).then(
       (data) => {
         setLoad({ scope, state: "ready", data });
         // A role being changed follows the fresh list, so its next save sends the CURRENT
@@ -127,7 +144,7 @@ export function RoleBuilder({
       },
       (error: unknown) => setLoad({ scope, state: "failed", error }),
     );
-  }, [api, scope, appNs]);
+  }, [api, scope, appNs, appOrg]);
   useEffect(reload, [reload]);
 
   const title = `Roles: ${label}`;
@@ -147,7 +164,11 @@ export function RoleBuilder({
         variant="destructive"
         data-testid="role-builder-error"
         title={title}
-        description={scopeMembersErrorMessage(load.error)}
+        description={
+          load.error instanceof MenuReadError
+            ? `${load.error.message} Reload the page. If it still does not load, tell your platform admin.`
+            : scopeMembersErrorMessage(load.error)
+        }
       />
     );
 
