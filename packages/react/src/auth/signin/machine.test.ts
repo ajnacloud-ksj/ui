@@ -305,6 +305,7 @@ describe("the backend's refusals", () => {
     "mfa_reset_required",
     "MEMBERSHIP_SUSPENDED",
     "forbidden",
+    "sign_in_blocked",
   ])("%s ends the flow: back to the password", async (code) => {
     const steps = new FakeSteps()
       .on("password", ok({ step: "totp" }))
@@ -419,6 +420,7 @@ describe("the answer codes the page knows", () => {
       "not_org_member",
       "forbidden",
       "admin_mfa_contact_admin",
+      "sign_in_blocked",
       "reload",
       "unavailable",
     ]);

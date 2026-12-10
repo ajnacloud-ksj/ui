@@ -57,6 +57,8 @@ export const STEP_ERROR_CODES = [
   "not_org_member",
   "forbidden",
   "admin_mfa_contact_admin",
+  // a security block on a step after the password (SDK #869): the flow ends
+  "sign_in_blocked",
   "reload",
   "unavailable",
 ] as const;
@@ -128,6 +130,7 @@ const ENDS_THE_FLOW: ReadonlySet<StepErrorCode> = new Set([
   "forbidden",
   // an admin with no authenticator and no verified email (R1): only an administrator can help
   "admin_mfa_contact_admin",
+  "sign_in_blocked",
 ]);
 
 function errorCode(code: string): StepErrorCode {

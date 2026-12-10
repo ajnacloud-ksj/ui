@@ -87,14 +87,29 @@ describe("password step", () => {
     );
   });
 
-  it("shows one plain message for a failed sign-in", async () => {
+  it("shows one neutral message for a failed sign-in: no word on a reset (SDK #869)", async () => {
     const { user, queue } = renderPage();
     queue({ state: { step: "password" }, error: "invalid_credentials" });
     await user.type(screen.getByTestId("signin-email"), "x@example.com");
     await user.type(screen.getByTestId("signin-password"), "nope-nope-1");
     await user.click(screen.getByTestId("signin-submit"));
-    expect((await screen.findByTestId("signin-error")).textContent).toContain(
-      "The email, Login ID or password is not correct. If you must reset your password, use Forgot password.",
+    const text = (await screen.findByTestId("signin-error")).textContent ?? "";
+    expect(text).toBe(
+      "We could not sign you in. Check your email and password, or wait a few minutes and try again.",
+    );
+    expect(text).not.toMatch(/forgot|reset/i);
+    // The Forgot password link stays on the page.
+    expect(screen.getByTestId("signin-forgot")).toBeTruthy();
+  });
+
+  it("tells a person whose sign-in was blocked after the password, in plain words", async () => {
+    const { user, queue } = renderPage();
+    queue({ state: { step: "password" }, error: "sign_in_blocked" });
+    await user.type(screen.getByTestId("signin-email"), "x@example.com");
+    await user.type(screen.getByTestId("signin-password"), PASSWORD);
+    await user.click(screen.getByTestId("signin-submit"));
+    expect((await screen.findByTestId("signin-error")).textContent).toBe(
+      "Sign-in was blocked for security reasons. Wait a few minutes and try again, or ask your administrator.",
     );
   });
 
