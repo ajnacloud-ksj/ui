@@ -21,6 +21,10 @@ export interface ScopedMembersProps {
   /** The host's picture of the app, beside the title (decoration). */
   media?: ReactNode;
   nowSeconds?: () => number;
+  /** The host's way to sign in again and come back to this page. When given, the
+   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
+   *  Without it, the banner has no button. */
+  onSignInAgain?: () => void;
 }
 
 /** A host's `GET /v1/scopes?org=<org>` answer, with the org it was read for. */
@@ -60,6 +64,7 @@ export function ScopedMembers({
   breadcrumb,
   media,
   nowSeconds,
+  onSignInAgain,
 }: ScopedMembersProps) {
   if (place.kind === "platform")
     return (
@@ -76,6 +81,7 @@ export function ScopedMembers({
         label={PLATFORM_ENTRY.label}
         knownMe={knownMe}
         nowSeconds={nowSeconds}
+        onSignInAgain={onSignInAgain}
       />
     );
   return (
@@ -87,6 +93,7 @@ export function ScopedMembers({
       breadcrumb={breadcrumb}
       media={media}
       nowSeconds={nowSeconds}
+      onSignInAgain={onSignInAgain}
     />
   );
 }
@@ -120,6 +127,7 @@ function OrgScopedMembers({
   breadcrumb,
   media,
   nowSeconds,
+  onSignInAgain,
 }: ScopedMembersProps & { place: Exclude<ScopePlace, { kind: "platform" }> }) {
   const org = place.org;
   /** The App filter on the org page: the app scope shown, or null for the org's own list. */
@@ -183,6 +191,7 @@ function OrgScopedMembers({
         orgScope={orgEntry?.scope}
         knownMe={knownMe}
         nowSeconds={nowSeconds}
+        onSignInAgain={onSignInAgain}
       />
     );
   // The org page: one scope at a time. The org's own list, or the app the filter names (read
@@ -209,6 +218,7 @@ function OrgScopedMembers({
       orgScope={app ? entry.scope : undefined}
       knownMe={knownMe}
       nowSeconds={nowSeconds}
+      onSignInAgain={onSignInAgain}
     />
   );
 }

@@ -30,6 +30,10 @@ export interface RoleBuilderProps {
   scope: ScopeId;
   label: string;
   nowSeconds?: () => number;
+  /** The host's way to sign in again and come back to this page. When given, the
+   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
+   *  Without it, the banner has no button. */
+  onSignInAgain?: () => void;
 }
 
 interface Loaded {
@@ -97,6 +101,7 @@ export function RoleBuilder({
   scope,
   label,
   nowSeconds = systemClock,
+  onSignInAgain,
 }: RoleBuilderProps) {
   const target = appNsOf(scope);
   const appNs = "appNs" in target ? target.appNs : null;
@@ -210,6 +215,13 @@ export function RoleBuilder({
           variant="warning"
           data-testid="role-builder-reauth"
           title={scopeMembersErrorMessage(new ScopeMembersError("reauth"))}
+          action={
+            onSignInAgain ? (
+              <Banner.Action onClick={onSignInAgain}>
+                Sign in again
+              </Banner.Action>
+            ) : undefined
+          }
         />
       )}
       {stale.length > 0 && (

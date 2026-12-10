@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -437,4 +438,44 @@ describe("explicit states, never a fallback", () => {
 it("never says the internal word on the screen", async () => {
   await show(fakeApi(ADMIN));
   expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
+});
+
+describe("the step-up banner's Sign in again action (the host's)", () => {
+  it("shows a Sign in again button when the host gives onSignInAgain, and calls it", async () => {
+    const onSignInAgain = vi.fn();
+    render(
+      <ScopeMembersScreen
+        api={fakeApi({ ...ADMIN, step_up_until: NOW - 1 })}
+        scope={SCOPE}
+        label="Acme"
+        nowSeconds={nowSeconds}
+        onSignInAgain={onSignInAgain}
+      />,
+    );
+    const banner = await screen.findByTestId("scope-members-reauth");
+    await userEvent.click(
+      within(banner).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(onSignInAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the prop the banner has no button (as before)", async () => {
+    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
+    const banner = screen.getByTestId("scope-members-reauth");
+    expect(within(banner).queryByRole("button")).toBeNull();
+  });
+
+  it("no banner, so no button, while the sign-in is recent", async () => {
+    render(
+      <ScopeMembersScreen
+        api={fakeApi(ADMIN)}
+        scope={SCOPE}
+        label="Acme"
+        nowSeconds={nowSeconds}
+        onSignInAgain={() => undefined}
+      />,
+    );
+    await screen.findByRole("list", { name: "Members" });
+    expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull();
+  });
 });

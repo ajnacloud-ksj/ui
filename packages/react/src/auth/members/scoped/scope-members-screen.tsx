@@ -127,6 +127,10 @@ export interface ScopeMembersScreenProps {
   openHref?: string;
   /** The clock in epoch seconds; a prop so tests can set it. */
   nowSeconds?: () => number;
+  /** The host's way to sign in again and come back to this page. When given, the
+   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
+   *  Without it, the banner has no button. */
+  onSignInAgain?: () => void;
 }
 
 /** The audit panel's own state: a failed audit read never fails the Members screen. */
@@ -317,6 +321,7 @@ export function ScopeMembersScreen({
   knownMe,
   openHref = "/",
   nowSeconds = systemClock,
+  onSignInAgain,
 }: ScopeMembersScreenProps) {
   const badScope = scopeProblem(scope);
   const [load, setLoad] = useState<Load | null>(null);
@@ -721,6 +726,13 @@ export function ScopeMembersScreen({
           variant="warning"
           data-testid="scope-members-reauth"
           title={scopeMembersErrorMessage(new ScopeMembersError("reauth"))}
+          action={
+            onSignInAgain ? (
+              <Banner.Action onClick={onSignInAgain}>
+                Sign in again
+              </Banner.Action>
+            ) : undefined
+          }
         />
       )}
       {problems.length > 0 && (
