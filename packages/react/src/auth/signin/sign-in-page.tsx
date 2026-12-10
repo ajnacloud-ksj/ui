@@ -100,8 +100,12 @@ export function noticeFromReason(
 type FormErrorCode = FlowErrorCode | "empty" | "passwords_differ";
 
 const MESSAGES: Readonly<Record<FormErrorCode, string>> = {
+  // One neutral sentence for a wrong password AND a security block on the password step: it must
+  // not tell which (SDK #869), so it never mentions a reset.
   invalid_credentials:
-    "The email, Login ID or password is not correct. If you must reset your password, use Forgot password.",
+    "We could not sign you in. Check your email and password, or wait a few minutes and try again.",
+  sign_in_blocked:
+    "Sign-in was blocked for security reasons. Wait a few minutes and try again, or ask your administrator.",
   code_mismatch: "That code is not correct. Try again.",
   code_expired: "That code has expired. Ask for a new one.",
   password_policy: "The new password does not meet the rules below.",

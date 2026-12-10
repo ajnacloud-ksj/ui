@@ -13,12 +13,10 @@ import { describe, expect, it, vi } from "vitest";
 import contract from "./contract/signin_contract.json";
 import { type ConfigPins, httpStepsClient, parseAuthConfig } from "./http";
 import { STEP_ERROR_CODES } from "./machine";
+import { refusalFromError } from "./sign-in-page";
 
 const KNOWN: ReadonlySet<string> = new Set(STEP_ERROR_CODES);
-const CODES: readonly string[] = [
-  ...contract.answer_codes,
-  ...contract.host_refusal_codes,
-];
+const CODES: readonly string[] = contract.answer_codes;
 
 async function pageCode(code: string, status: number): Promise<string> {
   const fetchImpl = vi.fn(
@@ -56,6 +54,14 @@ describe("the sign-in contract (ajna-cloud-sdk contracts/signin_contract.json)",
             `${code} (HTTP ${status}) is shown as "not available"`,
           ).not.toBe("unavailable");
       }
+    },
+  );
+
+  // The continue route sends these as ?error= on the page's URL, not as a step answer.
+  it.each(contract.continue_refusal_codes.map((c) => [c]))(
+    "the continue refusal %s is one the page names",
+    (code) => {
+      expect(refusalFromError(code)).toBe(code);
     },
   );
 
