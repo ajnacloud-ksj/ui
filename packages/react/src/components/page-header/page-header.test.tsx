@@ -63,6 +63,19 @@ it("says the count beside the title, and 0 is a count", () => {
   );
 });
 
+it("wraps the actions below the title on a narrow screen (never squeezes the title)", () => {
+  render(
+    <PageHeader
+      title="Members"
+      actions={<button type="button">Invite</button>}
+    />,
+  );
+  const block = screen
+    .getByRole("heading", { level: 1 })
+    .closest("[data-slot='page-header-title']") as HTMLElement;
+  expect(block.style.flex).toBe("1 1 20rem");
+});
+
 it("renders only what it is given", () => {
   const ref = createRef<HTMLDivElement>();
   const { container } = render(<PageHeader ref={ref} title="Settings" />);

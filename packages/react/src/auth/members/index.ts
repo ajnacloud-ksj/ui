@@ -123,3 +123,5 @@ export type {
   RoleChanges,
   RoleDraft,
 } from "./scoped/role-rules";
+export { membershipActivity } from "./scoped/scope-activity";
+export type { MembershipActivityContext } from "./scoped/scope-activity";

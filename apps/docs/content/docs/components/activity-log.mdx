@@ -1,0 +1,55 @@
+---
+title: Activity Log
+description: Changes in words, grouped by day, with the details on demand.
+---
+
+import { ActivityLogExample } from "@/examples/activity-log/activity-log-example";
+
+<ComponentPreview>
+  <ActivityLogExample />
+</ComponentPreview>
+
+<include>../../../examples/activity-log/activity-log-example.tsx</include>
+
+## Usage
+
+Complete [Installation](/docs/installation) once.
+
+### Barrel
+
+```tsx
+import { ActivityLog } from "@ajnacloud/ui";
+```
+
+### Granular
+
+```tsx
+import { ActivityLog } from "@ajnacloud/ui/activity-log";
+```
+
+The host turns its records into items. Each item has one sentence in words: who did what, to whom. Do not show a code or an id in the sentence. Put ids in `ids`: the details offer them with a copy button, for support.
+
+The log groups the items by calendar day: "Today", "Yesterday", the weekday for this week, and then the date. The time of a change today also says how long ago it was.
+
+For membership changes, `membershipActivity` from `@ajnacloud/ui/members` makes the items from the audit entries.
+
+## Accessibility
+
+- `dayHeadingLevel` is required. Use one level below the heading above the log.
+- Each day is an ordered list, named by its day heading.
+- "Details" is a button with `aria-expanded`.
+
+## API reference
+
+| Prop              | Type                      | Default       | Description                                           |
+| ----------------- | ------------------------- | ------------- | ----------------------------------------------------- |
+| `label`           | `string`                  | -             | Required. The region's name.                          |
+| `dayHeadingLevel` | `2 \| 3 \| 4 \| 5`        | -             | Required. The level of the day headings.              |
+| `items`           | `readonly ActivityItem[]` | -             | Required. Newest first.                               |
+| `empty`           | `React.ReactNode`         | -             | Required. Shown when there are no items.              |
+| `timeZone`        | `string`                  | the browser's | The zone for days and times.                          |
+| `hasMore`         | `boolean`                 | -             | The host has older items: show "Show older activity". |
+| `onShowOlder`     | `() => void`              | -             | Called by "Show older activity".                      |
+| `loadingOlder`    | `boolean`                 | -             | An older page is loading: the button waits.           |
+
+`ActivityItem`: `id`, `at` (ISO-8601), `sentence`, and optional `where` (`label`, `color`), `details` (`label`, `value`), `ids`, and `outcome` (`"ok"`, `"denied"` or `"error"`; the log marks only `"denied"` and `"error"`).

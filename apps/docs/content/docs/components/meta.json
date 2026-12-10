@@ -54,6 +54,7 @@
     "---Layout and data---",
     "accordion",
     "action-bar",
+    "activity-log",
     "card",
     "collapsible",
     "data-table",

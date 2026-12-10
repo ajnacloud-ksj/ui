@@ -68,6 +68,9 @@ export interface AuditEntry {
   action: string;
   scope: ScopeId;
   target?: string;
+  /** The record before and after the change, as the cockpit wrote them (absent when none). */
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
 }
 
 export interface AuditPage {

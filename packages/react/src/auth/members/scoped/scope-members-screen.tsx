@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ActivityLog } from "@/components/activity-log";
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
 import { Table } from "@/components/table";
 
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
+import { membershipActivity } from "./scope-activity";
 import {
   isSlowAnswer,
   type ScopeMembersApi,
@@ -573,14 +575,15 @@ export function ScopeMembersScreen({
       {audit.state === "ready" && (
         <section aria-label="Audit trail" data-testid="scope-members-audit">
           <h3 className="text-sm font-semibold">Audit trail</h3>
-          <ul className="text-sm">
-            {audit.page.entries.map((e, i) => (
-              <li key={`${e.at}-${i}`}>
-                {e.at} · {e.actor} · {e.action}
-                {e.target ? ` · ${e.target}` : ""}
-              </li>
-            ))}
-          </ul>
+          <ActivityLog
+            label="Audit trail entries"
+            dayHeadingLevel={4}
+            items={membershipActivity(audit.page.entries, {
+              members,
+              where: (s) => (s === scope ? label : undefined),
+            })}
+            empty={<p className="text-sm">No changes yet.</p>}
+          />
         </section>
       )}
       {inviting && actorRole && (

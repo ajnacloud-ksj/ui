@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { ActivityLog } from "@/components/activity-log";
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
 
@@ -7,6 +8,7 @@ import {
   ConfirmDialog,
   type ConfirmRequest,
 } from "../members/scoped/confirm-dialog";
+import { membershipActivity } from "../members/scoped/scope-activity";
 import type { AuditPage, Me, ScopeId } from "../members/scoped/scope-contract";
 import { can, checkScope, stepUpFresh } from "../members/scoped/scope-rules";
 import { systemClock, useClock } from "../members/scoped/use-clock";
@@ -197,14 +199,14 @@ export function OrgSettingsScreen({
       {audit && (
         <section aria-label="Audit trail" data-testid="org-settings-audit">
           <h3 className="text-sm font-semibold">Audit trail</h3>
-          <ul className="text-sm">
-            {audit.entries.map((e, i) => (
-              <li key={`${e.at}-${i}`}>
-                {e.at} · {e.actor} · {e.action}
-                {e.target ? ` · ${e.target}` : ""}
-              </li>
-            ))}
-          </ul>
+          <ActivityLog
+            label="Audit trail entries"
+            dayHeadingLevel={4}
+            items={membershipActivity(audit.entries, {
+              where: (s) => (s === scope ? label : undefined),
+            })}
+            empty={<p className="text-sm">No changes yet.</p>}
+          />
         </section>
       )}
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />

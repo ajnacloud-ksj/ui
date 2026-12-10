@@ -20,6 +20,7 @@ export * from "./components/skeleton";
 export * from "./components/banner";
 export * from "./components/collapsible";
 export * from "./components/accordion";
+export * from "./components/activity-log";
 export * from "./components/label";
 export * from "./components/spinner";
 export * from "./components/tooltip";
