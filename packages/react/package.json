@@ -129,6 +129,10 @@
       "types": "./dist/empty.d.ts",
       "import": "./dist/empty.js"
     },
+    "./empty-result": {
+      "types": "./dist/empty-result.d.ts",
+      "import": "./dist/empty-result.js"
+    },
     "./breadcrumb": {
       "types": "./dist/breadcrumb.d.ts",
       "import": "./dist/breadcrumb.js"
@@ -168,6 +172,10 @@
     "./number-input": {
       "types": "./dist/number-input.d.ts",
       "import": "./dist/number-input.js"
+    },
+    "./page-header": {
+      "types": "./dist/page-header.d.ts",
+      "import": "./dist/page-header.js"
     },
     "./search-input": {
       "types": "./dist/search-input.d.ts",

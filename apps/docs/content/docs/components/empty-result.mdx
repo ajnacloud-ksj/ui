@@ -1,0 +1,49 @@
+---
+title: Empty Result
+description: An empty list or page that says what is empty and what to do next.
+---
+
+import { EmptyResultExample } from "@/examples/empty-result/empty-result-example";
+
+<ComponentPreview>
+  <EmptyResultExample />
+</ComponentPreview>
+
+<include>../../../examples/empty-result/empty-result-example.tsx</include>
+
+## Usage
+
+Complete [Installation](/docs/installation) once.
+
+### Barrel
+
+```tsx
+import { EmptyResult } from "@ajnacloud/ui";
+```
+
+### Granular
+
+```tsx
+import { EmptyResult } from "@ajnacloud/ui/empty-result";
+```
+
+EmptyResult is a ready layout of [Empty](/docs/components/empty) and [Icon Stack](/docs/components/icon-stack). Use Empty when you need a different layout.
+
+Say what is empty in the title, for example "No members match". Give the next step as the action.
+
+## Accessibility
+
+- `headingLevel` is required. Use 2 below a page's `h1`, and 3 inside a section with its own `h2`.
+- The icon is decorative. EmptyResult hides it from screen readers.
+
+## API reference
+
+| Prop           | Type              | Default | Description                                 |
+| -------------- | ----------------- | ------- | ------------------------------------------- |
+| `icon`         | `React.ReactNode` | -       | Required. Artwork drawn on an Icon Stack.   |
+| `headingLevel` | `2 \| 3 \| 4`     | -       | Required. The title's heading level.        |
+| `title`        | `React.ReactNode` | -       | Required. What is empty.                    |
+| `description`  | `React.ReactNode` | -       | Why it is empty, or what the person can do. |
+| `action`       | `React.ReactNode` | -       | The next step: one link or button.          |
+
+EmptyResult renders an Empty, forwards a `HTMLDivElement` ref, and accepts native div props.
