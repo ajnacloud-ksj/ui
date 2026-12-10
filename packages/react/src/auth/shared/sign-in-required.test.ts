@@ -13,7 +13,10 @@ import {
   orgSettingsErrorMessage,
 } from "../org-settings/settings-api";
 import { peopleApi, peopleErrorMessage } from "../people/people-api";
-import { SIGN_IN_ENDED_MESSAGE } from "./platform-request";
+import {
+  SIGN_IN_ENDED_MESSAGE,
+  UNEXPECTED_ANSWER_MESSAGE,
+} from "./platform-request";
 
 const ENDED = "Your sign-in has ended. Sign in again.";
 
@@ -95,9 +98,8 @@ describe("a 401 SIGN_IN_REQUIRED is named by every shared client", () => {
       ] as const) {
         const error = await refusal(() => call(fakeFetch(status, { code })));
         expect(error).toMatchObject({ code: "unexpected", raw: code });
-        expect(message(error)).toBe(
-          `Unexpected answer from the platform (${code}).`,
-        );
+        expect(message(error)).toBe(UNEXPECTED_ANSWER_MESSAGE);
+        expect(message(error)).not.toContain(code);
       }
     },
   );

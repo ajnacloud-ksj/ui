@@ -9,6 +9,7 @@ import {
   type PlatformClientOptions,
   platformSend,
   SIGN_IN_ENDED_MESSAGE,
+  UNEXPECTED_ANSWER_MESSAGE,
 } from "../shared/platform-request";
 import {
   ACCOUNT_ERROR_CODES,
@@ -69,8 +70,7 @@ const MESSAGES: Record<Exclude<AccountClientCode, "unexpected">, string> = {
 /** The sentence for an error from this client (or any other thrown value). */
 export function accountErrorMessage(error: unknown): string {
   if (error instanceof AccountError) {
-    if (error.code === "unexpected")
-      return `Unexpected answer from the platform (${error.raw ?? "no code"}).`;
+    if (error.code === "unexpected") return UNEXPECTED_ANSWER_MESSAGE;
     return MESSAGES[error.code];
   }
   if (error instanceof Error) return error.message;

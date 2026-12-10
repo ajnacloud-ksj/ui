@@ -105,6 +105,19 @@ export const SCOPE_ERROR_CODES = [
 export type ScopeErrorCode = (typeof SCOPE_ERROR_CODES)[number];
 
 /**
+ * The codes of the portal's (or an app's) relay to the cockpit (ajna-cloud-sdk
+ * handlers/scope_relay.py): unreachable = no answer from the cockpit in time (the change may
+ * have been done); unavailable = the relay is not configured; bad_answer = no JSON from the
+ * cockpit.
+ */
+export const SCOPE_RELAY_CODES = [
+  "scope_relay_unreachable",
+  "scope_relay_unavailable",
+  "scope_relay_bad_answer",
+] as const;
+export type ScopeRelayCode = (typeof SCOPE_RELAY_CODES)[number];
+
+/**
  * The env a cockpit scope route acts on. Every `/v1/scopes…` route and the capability menu take
  * it as the query `?env=` (else 400 `unknown_env`); the host decides it (the cockpit's DEV/PROD
  * switch, the env a portal or app is deployed in). There is no default.

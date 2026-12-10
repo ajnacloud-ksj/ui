@@ -4,6 +4,7 @@ import {
   passwordRuleProblems,
   passwordRuleText,
 } from "../shared/password-rule";
+import { UNEXPECTED_ANSWER_MESSAGE } from "../shared/platform-request";
 import { fakeOneTimeCode, fakePassword } from "../testing/fakes";
 import { accountApi, AccountError, accountErrorMessage } from "./account-api";
 
@@ -189,9 +190,8 @@ describe("accountApi", () => {
       fetch: fakeFetch(500, { code: "x9" }),
     });
     const error = await odd.profile().catch((e: unknown) => e);
-    expect(accountErrorMessage(error)).toBe(
-      "Unexpected answer from the platform (x9).",
-    );
+    expect(error).toMatchObject({ raw: "x9" });
+    expect(accountErrorMessage(error)).toBe(UNEXPECTED_ANSWER_MESSAGE);
   });
 
   it("has a sentence for every code", () => {

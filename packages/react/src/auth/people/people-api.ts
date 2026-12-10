@@ -9,6 +9,7 @@ import {
   type PlatformFetch,
   platformSend,
   SIGN_IN_ENDED_MESSAGE,
+  UNEXPECTED_ANSWER_MESSAGE,
 } from "../shared/platform-request";
 import {
   PEOPLE_ERROR_CODES,
@@ -49,14 +50,12 @@ const MESSAGES: Record<PeopleClientCode, string> = {
     "This page did not say which organisation's people to list. Contact your platform team.",
   network: "The platform did not answer. Check your connection and try again.",
   csrf_missing: "Your session is missing its security value. Reload the page.",
-  unexpected: "Unexpected answer from the platform.",
+  unexpected: UNEXPECTED_ANSWER_MESSAGE,
 };
 
-/** The sentence for an error: a contract code's own, or the unexpected code named. */
+/** The sentence for an error: a contract code's own; the unexpected code stays on the error. */
 export function peopleErrorMessage(error: unknown): string {
   if (error instanceof PeopleError) {
-    if (error.code === "unexpected" && error.raw)
-      return `Unexpected answer from the platform (${error.raw}).`;
     return MESSAGES[error.code];
   }
   return MESSAGES.unexpected;
