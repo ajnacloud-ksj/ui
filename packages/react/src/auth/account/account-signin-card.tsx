@@ -154,7 +154,8 @@ export function SignInCard({
           hint="Ends your sessions on every device, this one too."
           action={
             <Button
-              variant="secondary-destructive"
+              variant="outline"
+              className="border-ajna-destructive bg-transparent text-ajna-destructive-text"
               data-testid="account-sign-out-everywhere"
               onClick={() =>
                 setConfirming({
@@ -163,6 +164,7 @@ export function SignInCard({
                     "Every session ends, this one too. You sign in again here.",
                   confirmText: "Sign out everywhere",
                   destructive: true,
+                  testId: "account-confirm",
                   notice: "email",
                   run: async () => {
                     try {
@@ -188,7 +190,7 @@ export function SignInCard({
         >
           {signOutError && (
             <Banner
-              variant="destructive"
+              variant={reauth ? "warning" : "destructive"}
               size="sm"
               data-testid="account-sessions-error"
               title={signOutError}
