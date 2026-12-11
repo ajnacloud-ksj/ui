@@ -79,6 +79,7 @@ export function AuthenticatorSection({
         "Your current authenticator app stops working when the new one is on.",
       confirmText: "Replace",
       destructive: true,
+      testId: "account-confirm",
       notice: "email",
       run: () => begin(proof),
     });
@@ -165,7 +166,7 @@ export function AuthenticatorSection({
       )}
       {error && (
         <Banner
-          variant="destructive"
+          variant={reauth ? "warning" : "destructive"}
           size="sm"
           data-testid="account-authenticator-error"
           title={error}

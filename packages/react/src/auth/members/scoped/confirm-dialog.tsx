@@ -25,6 +25,8 @@ export interface ConfirmRequest {
    *  audit trail (members, roles, settings). "email": the person's own /v1/me routes, which keep
    *  no audit trail and send the person an email about the change. */
   notice?: "email";
+  /** The dialog's test id (its OK button adds "-ok"). Without it: "scope-members-confirm". */
+  testId?: string;
 }
 
 interface ConfirmDialogProps {
@@ -47,7 +49,7 @@ export function ConfirmDialog({ request, onClose }: ConfirmDialogProps) {
   }
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-testid="scope-members-confirm">
+      <DialogContent data-testid={request?.testId ?? "scope-members-confirm"}>
         <DialogHeader>
           <DialogTitle>{request?.title}</DialogTitle>
           <DialogDescription>
@@ -65,7 +67,7 @@ export function ConfirmDialog({ request, onClose }: ConfirmDialogProps) {
             variant={request?.destructive ? "destructive" : "primary"}
             onClick={() => void confirm()}
             disabled={pending}
-            data-testid="scope-members-confirm-ok"
+            data-testid={`${request?.testId ?? "scope-members-confirm"}-ok`}
           >
             {request?.confirmText}
           </Button>

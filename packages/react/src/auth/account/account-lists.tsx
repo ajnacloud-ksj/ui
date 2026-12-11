@@ -120,6 +120,7 @@ function SessionsTable({
                       description: `The session of ${s.browser} on ${s.device} ends.`,
                       confirmText: "End the session",
                       destructive: true,
+                      testId: "account-confirm",
                       run: () => api.endSession(s.id),
                     })
                   }

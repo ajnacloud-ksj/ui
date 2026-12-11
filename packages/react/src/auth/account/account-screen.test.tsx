@@ -96,7 +96,7 @@ async function typeCode(testId: string, code: string) {
   await userEvent.keyboard(code);
 }
 async function confirm() {
-  await userEvent.click(await screen.findByTestId("scope-members-confirm-ok"));
+  await userEvent.click(await screen.findByTestId("account-confirm-ok"));
 }
 
 describe("profile", () => {
@@ -468,8 +468,7 @@ describe("My account as the approved v3 board", () => {
     expect(api.sessions).not.toHaveBeenCalled();
     await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
     expect(api.signOutEverywhere).not.toHaveBeenCalled();
-    const dialog = (await screen.findByTestId("scope-members-confirm"))
-      .textContent;
+    const dialog = (await screen.findByTestId("account-confirm")).textContent;
     expect(dialog).toContain("Every session ends, this one too.");
     // The /v1/me routes send the person an email; they keep no audit trail.
     expect(dialog).toContain("We send you an email about this change.");
@@ -573,5 +572,39 @@ describe("a step-up refusal offers the host's Sign in again (as Members, Roles, 
     expect(
       within(banner).queryByRole("button", { name: "Sign in again" }),
     ).toBeNull();
+  });
+});
+
+describe("one look for one state (beta.33)", () => {
+  it("a refused step-up is a WARNING banner, as on Members, Roles and Settings", async () => {
+    const api = fakeApi();
+    vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
+      new AccountError("reauth", 403),
+    );
+    await show(api, { onSignInAgain: vi.fn(), onSignedOutEverywhere: vi.fn() });
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    await confirm();
+    const banner = await screen.findByTestId("account-sessions-error");
+    expect(banner.getAttribute("data-variant")).toBe("warning");
+  });
+
+  it("another refusal stays a destructive banner", async () => {
+    const api = fakeApi();
+    vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
+      new AccountError("unavailable", 503),
+    );
+    await show(api, { onSignedOutEverywhere: vi.fn() });
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    await confirm();
+    const banner = await screen.findByTestId("account-sessions-error");
+    expect(banner.getAttribute("data-variant")).toBe("destructive");
+  });
+
+  it("Sign out everywhere is an OUTLINED destructive button, as the board", async () => {
+    await show(fakeApi(), { onSignedOutEverywhere: vi.fn() });
+    const button = screen.getByTestId("account-sign-out-everywhere");
+    expect(button.className).toContain("border-ajna-destructive");
+    expect(button.className).toContain("bg-transparent");
+    expect(button.className).not.toContain("bg-ajna-secondary");
   });
 });
