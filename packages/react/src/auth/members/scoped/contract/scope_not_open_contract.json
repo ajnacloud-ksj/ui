@@ -1,0 +1,41 @@
+{
+  "cases": {
+    "member_without_capability_members": {
+      "body": {
+        "capability": "members.read",
+        "code": "forbidden",
+        "error": "You do not have access to this."
+      },
+      "status": 403
+    },
+    "non_member_me": {
+      "body": {
+        "code": "not_member",
+        "error": "This person is not a member here."
+      },
+      "status": 404
+    },
+    "non_member_members": {
+      "body": {
+        "code": "scope_not_open",
+        "error": "This org or app does not exist, or you cannot open it."
+      },
+      "status": 403
+    },
+    "uninstalled_app_leftover_member_me": {
+      "body": {
+        "code": "not_member",
+        "error": "This person is not a member here."
+      },
+      "status": 404
+    },
+    "uninstalled_app_leftover_member_members": {
+      "body": {
+        "code": "scope_not_open",
+        "error": "This org or app does not exist, or you cannot open it."
+      },
+      "status": 403
+    }
+  },
+  "version": 1
+}

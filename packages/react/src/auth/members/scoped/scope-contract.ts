@@ -122,6 +122,9 @@ export const SCOPE_ERROR_CODES = [
   "base_role_read_only",
   "unknown_env",
   "env_mismatch",
+  // 403 on a gated route when the caller holds NO active grant in the scope (an app with no
+  // active install, a non-member). /me never answers it: there it stays 404 not_member.
+  "scope_not_open",
 ] as const;
 export type ScopeErrorCode = (typeof SCOPE_ERROR_CODES)[number];
 

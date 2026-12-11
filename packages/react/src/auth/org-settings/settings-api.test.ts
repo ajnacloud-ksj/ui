@@ -77,6 +77,29 @@ describe("orgSettingsApi", () => {
     ]);
   });
 
+  it("a settings read refused with scope_not_open names the org, never 'does not know'", async () => {
+    const fetch = routes({
+      "/api/v1/scopes/org%3Aacme/settings?env=dev": [
+        403,
+        {
+          code: "scope_not_open",
+          error: "This org or app does not exist, or you cannot open it.",
+        },
+      ],
+    });
+    const api = orgSettingsApi({
+      env: "dev",
+      apiBase: "/api",
+      fetch,
+      csrf: () => "c1",
+    });
+    const error = await api.settings("org:acme").catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "scope_not_open", status: 403 });
+    expect(orgSettingsErrorMessage(error)).toBe(
+      "This org does not exist, or you cannot open it.",
+    );
+  });
+
   it("saves only the changes with the expected version and a reason", async () => {
     const fetch = routes({
       "/api/v1/scopes/org%3Aacme/settings?env=dev": [200, SETTINGS],
