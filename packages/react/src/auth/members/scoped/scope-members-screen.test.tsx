@@ -272,7 +272,7 @@ describe("what can() shows", () => {
 });
 
 describe("invite", () => {
-  it("preselects the least role, offers nothing above the actor's own, and needs an expiry", async () => {
+  it("preselects the least role, offers nothing above the actor's own, and preselects 7 days", async () => {
     await show(fakeApi(ADMIN));
     await userEvent.click(button("scope-members-invite"));
     expect(
@@ -281,12 +281,39 @@ describe("invite", () => {
     expect(options("scope-invite-role")).toEqual(["viewer", "member", "admin"]);
     expect(
       (screen.getByTestId("scope-invite-days") as HTMLSelectElement).value,
-    ).toBe("");
+    ).toBe("7");
     expect(options("scope-invite-days")).toEqual(
       Array.from({ length: 14 }, (_, i) => String(i + 1)),
     );
+    expect(
+      screen.queryByRole("option", { name: "Choose the days" }),
+    ).toBeNull();
     expect(button("scope-invite-submit").disabled).toBe(true);
   });
+
+  const APP_SCOPE = "app:acme:plantmanager";
+  for (const [where, scope] of [
+    ["org Members", SCOPE],
+    ["app Members", APP_SCOPE],
+  ] as const) {
+    it(`${where}: the default invite sends expires_in_days 7, and Invite is on once email and role are set`, async () => {
+      const api = fakeApi({ ...ADMIN, scope });
+      await show(api, scope);
+      await userEvent.click(button("scope-members-invite"));
+      await userEvent.type(
+        screen.getByTestId("scope-invite-email"),
+        "new@example.test",
+      );
+      expect(button("scope-invite-submit").disabled).toBe(false);
+      await userEvent.click(button("scope-invite-submit"));
+      await confirm();
+      expect(api.invite).toHaveBeenCalledWith(scope, {
+        email: "new@example.test",
+        role_name: "viewer",
+        expires_in_days: 7,
+      });
+    });
+  }
 
   it("confirms, then invites with the chosen role and expiry", async () => {
     const api = fakeApi(ADMIN);
@@ -296,14 +323,14 @@ describe("invite", () => {
       screen.getByTestId("scope-invite-email"),
       "new@example.test",
     );
-    await userEvent.selectOptions(screen.getByTestId("scope-invite-days"), "7");
+    await userEvent.selectOptions(screen.getByTestId("scope-invite-days"), "3");
     await userEvent.click(button("scope-invite-submit"));
     expect(api.invite).not.toHaveBeenCalled();
     await confirm();
     expect(api.invite).toHaveBeenCalledWith(SCOPE, {
       email: "new@example.test",
       role_name: "viewer",
-      expires_in_days: 7,
+      expires_in_days: 3,
     });
   });
 });
