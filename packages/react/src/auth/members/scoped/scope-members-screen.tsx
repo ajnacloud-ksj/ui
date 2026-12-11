@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 
-import { ActivityLog } from "@/components/activity-log";
+import { type ActivityItem, ActivityLog } from "@/components/activity-log";
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
 import {
@@ -312,6 +312,21 @@ function scopeProblem(scope: ScopeId): string | null {
  * ONE Members screen for any scope. can() on this scope's answer decides every element; an
  * unknown scope, role or status, and every refusal, is its own visible state (never a fallback).
  */
+/** The org page's place chip says "Organisation" (the board), while the sentences keep the
+ *  org's name ("cannot sign in to Acme Nurseries"). An app page's chip keeps the app's name. */
+function placeChips(
+  items: ActivityItem[],
+  scope: ScopeId,
+  label: string,
+): ActivityItem[] {
+  if (checkScope(scope) !== "org") return items;
+  return items.map((item) =>
+    item.where?.label === label
+      ? { ...item, where: { ...item.where, label: "Organisation" } }
+      : item,
+  );
+}
+
 export function ScopeMembersScreen({
   page: givenPage,
   api,
@@ -791,7 +806,7 @@ export function ScopeMembersScreen({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-ajna-primary"
+                    className="text-ajna-link"
                     onClick={() => {
                       setRoleFilter("");
                       setStatusFilter("");
@@ -915,10 +930,14 @@ export function ScopeMembersScreen({
                 <ActivityLog
                   label="Activity"
                   dayHeadingLevel={2}
-                  items={membershipActivity(audit.page.entries, {
-                    members,
-                    where: (s) => (s === scope ? label : undefined),
-                  })}
+                  items={placeChips(
+                    membershipActivity(audit.page.entries, {
+                      members,
+                      where: (s) => (s === scope ? label : undefined),
+                    }),
+                    scope,
+                    label,
+                  )}
                   empty={<p className="py-4 text-sm">No changes yet.</p>}
                   hasMore={Boolean(audit.page.next)}
                   onShowOlder={showOlder}
@@ -931,6 +950,10 @@ export function ScopeMembersScreen({
                 )}
               </div>
             )}
+            <p className="m-0 pt-3 text-sm text-ajna-muted-foreground">
+              This tab loads when you open it, so the members list never waits
+              for it.
+            </p>
           </TabsContent>
         )}
       </Tabs>

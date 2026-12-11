@@ -479,3 +479,83 @@ describe("the step-up banner's Sign in again action (the host's)", () => {
     expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull();
   });
 });
+
+describe("the Activity tab as the approved board (Members polish)", () => {
+  it("draws a member's status badge at 12 px, bold, as the board", async () => {
+    await show(fakeApi(ADMIN));
+    const badge = screen.getAllByText("Active")[0];
+    expect(badge.className).toContain("font-bold");
+    expect(badge.className).toContain("px-2.5");
+  });
+
+  it("names the org page's place chip 'Organisation', not the org's name", async () => {
+    await show(fakeApi(ADMIN));
+    await openActivity();
+    const panel = await screen.findByTestId("scope-members-audit");
+    await waitFor(() =>
+      expect(within(panel).getAllByText("Organisation").length).toBeGreaterThan(
+        0,
+      ),
+    );
+    expect(within(panel).queryByText("Acme")).toBeNull();
+  });
+
+  it("keeps the org's name in the sentences: only the chip says Organisation", async () => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.audit).mockResolvedValueOnce({
+      entries: [
+        {
+          at: "2026-12-04T01:00:00Z",
+          actor: "sub-a",
+          action: "member.suspend",
+          scope: SCOPE,
+          target: "sub-b",
+        },
+      ],
+    });
+    await show(api);
+    await openActivity();
+    const panel = await screen.findByTestId("scope-members-audit");
+    await waitFor(() =>
+      expect(panel.textContent).toContain(
+        "cannot sign in to Acme until resumed",
+      ),
+    );
+    expect(within(panel).getByText("Organisation")).toBeTruthy();
+  });
+
+  it("says under the list that the tab loads when it opens", async () => {
+    await show(fakeApi(ADMIN));
+    await openActivity();
+    expect(
+      await screen.findByText(
+        "This tab loads when you open it, so the members list never waits for it.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("an invited member's expiry (never NaN on the screen)", () => {
+  const invited = (expires: unknown): Membership => ({
+    ...member("sam", "member", "invited"),
+    invite_expires_at: expires as number,
+  });
+
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["unreadable", "2026-12-16T00:00:00Z"],
+  ])(
+    "shows Invited with no 'ends' line when the expiry is %s",
+    async (_what, expires) => {
+      await show(fakeApi(ADMIN, [invited(expires)]));
+      expect(document.body.textContent).toContain("Invited");
+      expect(document.body.textContent).not.toContain("NaN");
+      expect(document.body.textContent).not.toContain("Invitation ends");
+    },
+  );
+
+  it("says 'Invitation ended' when the expiry has passed", async () => {
+    await show(fakeApi(ADMIN, [invited(NOW - 60)]));
+    expect(document.body.textContent).toContain("Invitation ended");
+  });
+});

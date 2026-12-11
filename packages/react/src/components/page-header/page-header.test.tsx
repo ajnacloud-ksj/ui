@@ -83,3 +83,10 @@ it("renders only what it is given", () => {
   expect(container.querySelector("p")).toBeNull();
   expect(ref.current?.getAttribute("data-ajna-component")).toBe("page-header");
 });
+
+it("sets the page title at 28 px, weight 900 (the approved boards)", () => {
+  render(<PageHeader title="Members of Acme Nurseries" />);
+  const heading = screen.getByRole("heading", { level: 1 });
+  expect(heading.className).toContain("text-[1.75rem]");
+  expect(heading.className).toContain("font-black");
+});

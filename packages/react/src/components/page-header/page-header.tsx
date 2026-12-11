@@ -80,7 +80,7 @@ export const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="m-0 break-words text-2xl font-bold tracking-tight">
+              <h1 className="m-0 break-words text-[1.75rem] font-black leading-tight tracking-tight">
                 {title}
                 {count != null && (
                   <span className="text-base font-normal tabular-nums text-ajna-muted-foreground">

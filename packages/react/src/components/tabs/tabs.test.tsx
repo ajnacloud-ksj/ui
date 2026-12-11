@@ -290,3 +290,20 @@ it("supports vertical and RTL navigation without sharing nested tab styles or se
     outer.getByRole("tab", { name: "Outer B" }).getAttribute("aria-selected"),
   ).toBe("true");
 });
+
+it("underline: the active label and its line use the foreground colour, bold (the approved boards)", () => {
+  render(
+    <Tabs defaultValue="a">
+      <TabsList variant="underline" aria-label="Sections">
+        <TabsTrigger value="a">A</TabsTrigger>
+        <TabsTrigger value="b">B</TabsTrigger>
+      </TabsList>
+    </Tabs>,
+  );
+  const active = screen.getByRole("tab", { name: "A" });
+  expect(active.className).toContain("data-[active]:text-ajna-foreground");
+  expect(active.className).toContain("data-[active]:font-semibold");
+  expect(active.className).not.toContain("text-ajna-primary");
+  const line = screen.getByRole("tablist").querySelector("[class*='bg-ajna-']");
+  expect(line?.className).toContain("bg-ajna-foreground");
+});

@@ -228,6 +228,10 @@ describe("the page, as the approved v3 board", () => {
     );
     expect(byId("org-settings-clear-display_name")).toBeNull();
     expect(byId("org-settings-clear-primary_color")).not.toBeNull();
+    // A link-style action: the link colour, as Details (Members polish).
+    expect(byId("org-settings-clear-primary_color")?.className).toContain(
+      "text-ajna-link",
+    );
     expect(byId("org-settings-clear-logo_url")).not.toBeNull();
   });
 

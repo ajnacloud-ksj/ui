@@ -15,8 +15,14 @@ export function ago(atSeconds: number, nowSeconds: number): string {
   return `${Math.floor(days / 365)} years ago`;
 }
 
-/** "Invitation ends in 6 days", "… in 5 hours", or "Invitation ended". */
-export function inviteEnds(expiresSeconds: number, nowSeconds: number): string {
+/** "Invitation ends in 6 days", "… in 5 hours", or "Invitation ended". Null when the expiry is
+ *  missing or not a finite number of seconds: the row then shows "Invited" with no line, never NaN. */
+export function inviteEnds(
+  expiresSeconds: unknown,
+  nowSeconds: number,
+): string | null {
+  if (typeof expiresSeconds !== "number" || !Number.isFinite(expiresSeconds))
+    return null;
   const left = expiresSeconds - nowSeconds;
   if (left <= 0) return "Invitation ended";
   const hours = Math.floor(left / 3600);

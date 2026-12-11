@@ -44,6 +44,8 @@ describe("default theme text contrast", () => {
     ["background", "info"],
     ["background", "success"],
     ["background", "warning"],
+    ["link", "background"],
+    ["link", "card"],
   ] as const;
   it.each([0, 1])("keeps normal-sized text at WCAG AA in mode %s", (mode) => {
     for (const [foreground, background] of pairs) {

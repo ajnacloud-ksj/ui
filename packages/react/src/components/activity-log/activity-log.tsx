@@ -138,7 +138,7 @@ function Entry({
           <Button
             variant="ghost"
             size="sm"
-            className="text-ajna-primary"
+            className="text-ajna-link"
             aria-expanded={open}
             aria-controls={detailsId}
             onClick={() => setOpen((o) => !o)}

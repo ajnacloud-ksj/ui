@@ -91,6 +91,12 @@ async function loadRoles(
   return { me, roles, menu };
 }
 
+/** A role name as people read it, as on the Members page ("picker" → "Picker"). The roles
+ *  answer has no display label of its own. */
+function word(text: string): string {
+  return text ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
 function describeChange(
   role: string,
   before: RoleDefinition | null,
@@ -235,7 +241,7 @@ export function RoleBuilder({
         <Banner
           variant="warning"
           data-testid="role-builder-reauth"
-          title={scopeMembersErrorMessage(new ScopeMembersError("reauth"))}
+          title="Sign in again to change roles: admin changes need a sign-in from the last hour."
           action={
             onSignInAgain ? (
               <Banner.Action onClick={onSignInAgain}>
@@ -278,9 +284,10 @@ export function RoleBuilder({
             return (
               <Table.Row key={r.name} data-testid={`role-${r.name}`}>
                 <Table.Cell>
-                  {r.name} {base && <Badge variant="outline">Base role</Badge>}
+                  {word(r.name)}{" "}
+                  {base && <Badge variant="outline">Base role</Badge>}
                 </Table.Cell>
-                <Table.Cell>{r.base}</Table.Cell>
+                <Table.Cell>{word(r.base)}</Table.Cell>
                 <Table.Cell>
                   {base
                     ? ""
