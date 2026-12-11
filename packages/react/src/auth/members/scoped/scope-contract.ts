@@ -102,8 +102,8 @@ export interface InviteInput {
   expires_in_days: number;
 }
 
-/** The invite expiry, in days. The API has no default, so the person must choose. */
-export const INVITE_DAYS = { min: 1, max: 14 } as const;
+/** The invite expiry, in days. The dialog preselects `default` and always sends it explicitly. */
+export const INVITE_DAYS = { min: 1, max: 14, default: 7 } as const;
 
 /** Every error code the scope API answers. */
 export const SCOPE_ERROR_CODES = [

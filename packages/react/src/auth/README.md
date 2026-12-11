@@ -87,7 +87,7 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
 - The host never builds a scope id. The screen reads `GET /v1/scopes?org=<org>`, picks the entry for the place (an app by its name), and passes its `scope` through unchanged. A place the list does not have is an explicit error.
 - A host that already holds a `GET /v1/scopes?org=<org>` answer (its nav, a cached answer is fine) passes it as `knownScopes={{ org, scopes }}`. A scope entry only names a scope; the screen still reads `/me` and the members itself. The screen then does not read the list again. It uses the answer only for the same org. Without it, or for another org, the screen reads the list once.
 - `can()` reads only the capability list of `GET /v1/scopes/{scope}/me`. It never tests a role name.
-- An invite offers only roles up to the actor's own, preselects the least one, and needs an expiry of 1 to 14 days (no default).
+- An invite offers only roles up to the actor's own, preselects the least one, and preselects an expiry of 7 days (1 to 14 days; always sent).
 - Every change is confirmed first. The confirmation says the change is recorded in the audit trail.
 - Admin changes need a fresh sign-in (`step_up_until`). The screen checks it every `STEP_UP_TICK_MS` and on window focus.
 - An unknown role or status, and every error code, is its own visible state. A code outside the contract is shown by name.

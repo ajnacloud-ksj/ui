@@ -39,7 +39,7 @@ interface ScopeInviteDialogProps {
 
 /**
  * The invite form: only roles up to the actor's own, the least one preselected, and an expiry
- * the person must choose (the API has no default).
+ * of 7 days preselected. The request always carries the chosen expiry.
  */
 export function ScopeInviteDialog({
   open,
@@ -52,13 +52,13 @@ export function ScopeInviteDialog({
   const offered = assignableRoles(actorBase, roles);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(leastRole(offered)?.name ?? "");
-  const [days, setDays] = useState("");
+  const [days, setDays] = useState(String(INVITE_DAYS.default));
   const [error, setError] = useState("");
-  const valid = email.includes("@") && role !== "" && days !== "";
+  const valid = email.includes("@") && role !== "";
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid) return setError("Enter an email, a role and an expiry.");
+    if (!valid) return setError("Enter an email and a role.");
     setError("");
     onSubmit({
       email: email.trim(),
@@ -74,7 +74,7 @@ export function ScopeInviteDialog({
           <DialogTitle>Invite a person</DialogTitle>
           <DialogDescription>
             The person gets an email to join. The invitation ends after the days
-            you choose.
+            you choose (7 days unless you change it).
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit} noValidate>
@@ -116,7 +116,6 @@ export function ScopeInviteDialog({
               onChange={(e) => setDays(e.target.value)}
               data-testid="scope-invite-days"
             >
-              <option value="">Choose the days</option>
               {DAYS.map((d) => (
                 <option key={d} value={String(d)}>
                   {d === 1 ? "1 day" : `${d} days`}
