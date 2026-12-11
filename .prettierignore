@@ -8,3 +8,5 @@ test-results
 playwright-report
 # a byte copy of ajna-cloud-sdk contracts/signin_contract.json (scripts/check-signin-contract.mjs)
 packages/react/src/auth/signin/contract/signin_contract.json
+# a byte copy of ajna-cockpit-backend tests/fixtures/scope_not_open_contract.json (the real handler's answers)
+packages/react/src/auth/members/scoped/contract/scope_not_open_contract.json

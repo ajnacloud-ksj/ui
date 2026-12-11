@@ -75,6 +75,7 @@ const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
   unknown_role: "That role is not defined here.",
   unknown_capability: "That capability is not defined here.",
   unknown_scope: "This org or app does not exist, or you cannot open it.",
+  scope_not_open: "This org or app does not exist, or you cannot open it.",
   above_own_role: "You cannot give a role above your own.",
   last_owner: "This is the last owner. Make someone else an owner first.",
   invite_exists: "This person already has an open invitation.",
