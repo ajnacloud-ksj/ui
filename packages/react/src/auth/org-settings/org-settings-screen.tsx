@@ -11,7 +11,12 @@ import {
   type ConfirmRequest,
 } from "../members/scoped/confirm-dialog";
 import { membershipActivity } from "../members/scoped/scope-activity";
-import type { AuditPage, Me, ScopeId } from "../members/scoped/scope-contract";
+import type {
+  AuditPage,
+  KnownAnswer,
+  Me,
+  ScopeId,
+} from "../members/scoped/scope-contract";
 import { can, checkScope, stepUpFresh } from "../members/scoped/scope-rules";
 import { systemClock, useClock } from "../members/scoped/use-clock";
 import {
@@ -44,6 +49,12 @@ export interface OrgSettingsScreenProps {
    *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
    *  Without it, the banner has no button. */
   onSignInAgain?: () => void;
+  /** The /me answers the host already read in THIS page load (e.g. the portal's org access
+   *  gate holds the org's), as for ScopedMembers. The first load uses the answer (or refusal)
+   *  for this scope instead of reading /me again; a reload after a change reads /me fresh. Pass
+   *  only answers from the current load: never stored, never kept across a navigation or a
+   *  sign-in change. Without it the screen reads /me itself. */
+  knownMe?: readonly KnownAnswer[];
 }
 
 interface Loaded {
@@ -68,8 +79,25 @@ function orgScopeProblem(scope: ScopeId): string | null {
   }
 }
 
-async function loadSettings(api: OrgSettingsApi, scope: ScopeId) {
-  const me = await api.me(scope);
+/** This scope's /me: the host's known answer for it (or its refusal), else one read. */
+function meFor(
+  api: OrgSettingsApi,
+  scope: ScopeId,
+  known: readonly KnownAnswer[] | undefined,
+): Promise<Me> {
+  const given = known?.find((m) => m.scope === scope);
+  if (!given) return api.me(scope);
+  return "refused" in given
+    ? Promise.reject(given.refused)
+    : Promise.resolve(given);
+}
+
+async function loadSettings(
+  api: OrgSettingsApi,
+  scope: ScopeId,
+  known: readonly KnownAnswer[] | undefined,
+) {
+  const me = await meFor(api, scope, known);
   if (!can(me, "scope.read") && !can(me, "settings.write"))
     throw new OrgSettingsError("forbidden", 403);
   // The activity is not read here: its tab reads it when it opens.
@@ -111,6 +139,7 @@ export function OrgSettingsScreen({
   label,
   nowSeconds = systemClock,
   onSignInAgain,
+  knownMe,
 }: OrgSettingsScreenProps) {
   const badScope = orgScopeProblem(scope);
   const [load, setLoad] = useState<Load | null>(null);
@@ -167,17 +196,27 @@ export function OrgSettingsScreen({
     );
   };
 
-  const reload = useCallback(() => {
-    if (badScope) return;
-    loadSettings(api, scope).then(
-      (data) => {
-        setLoad({ scope, state: "ready", data });
-        setDraft(draftOf(data.settings));
-      },
-      (error: unknown) => setLoad({ scope, state: "failed", error }),
-    );
-  }, [api, scope, badScope]);
-  useEffect(reload, [reload]);
+  // The host's answers as they were when the screen opened: a later knownMe does not re-run
+  // the load, and a reload after a change reads /me fresh.
+  const knownAtStart = useRef(knownMe);
+  const reload = useCallback(
+    (after: "load" | "fresh") => {
+      if (badScope) return;
+      loadSettings(
+        api,
+        scope,
+        after === "load" ? knownAtStart.current : undefined,
+      ).then(
+        (data) => {
+          setLoad({ scope, state: "ready", data });
+          setDraft(draftOf(data.settings));
+        },
+        (error: unknown) => setLoad({ scope, state: "failed", error }),
+      );
+    },
+    [api, scope, badScope],
+  );
+  useEffect(() => reload("load"), [reload]);
 
   const title = `Settings of ${label}`;
   if (badScope)
@@ -216,7 +255,7 @@ export function OrgSettingsScreen({
         } catch (failure) {
           setNotice(orgSettingsErrorMessage(failure));
         }
-        reload();
+        reload("fresh");
       },
     });
 

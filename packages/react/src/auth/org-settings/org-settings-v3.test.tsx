@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Me } from "../members/scoped/scope-contract";
 import { OrgSettingsScreen } from "./org-settings-screen";
-import type { OrgSettingsApi } from "./settings-api";
+import { type OrgSettingsApi, OrgSettingsError } from "./settings-api";
 import type { OrgSettings } from "./settings-contract";
 
 const SCOPE = "org:acme";
@@ -247,5 +247,59 @@ describe("the page, as the approved v3 board", () => {
   it("shows no save bar to a person who can only read", async () => {
     await show(fakeApi({ ...ADMIN, capabilities: ["scope.read"] }));
     expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+  });
+});
+
+describe("the host's known /me answer (portal-ui #129: the org /me read once per load)", () => {
+  const showKnown = async (api: OrgSettingsApi, knownMe: unknown) => {
+    render(
+      <OrgSettingsScreen
+        api={api}
+        scope={SCOPE}
+        label="Acme"
+        nowSeconds={() => NOW}
+        knownMe={knownMe as never}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Loading the settings…")).toBeNull(),
+    );
+  };
+
+  it("uses the host's answer for this scope and does not read /me again", async () => {
+    const api = fakeApi();
+    await showKnown(api, [ADMIN]);
+    expect(api.me).not.toHaveBeenCalled();
+    expect(input("org-settings-name").value).toBe("Acme");
+  });
+
+  it("reads /me itself when the host's answers are for another scope", async () => {
+    const api = fakeApi();
+    await showKnown(api, [{ ...ADMIN, scope: "org:other" }]);
+    expect(api.me).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the host's known refusal without asking again", async () => {
+    const api = fakeApi();
+    await showKnown(api, [
+      { scope: SCOPE, refused: new OrgSettingsError("forbidden", 403) },
+    ]);
+    expect(api.me).not.toHaveBeenCalled();
+    expect(byId("org-settings-error")?.textContent).toContain("permission");
+  });
+
+  it("reads /me fresh after a change (the host's answer is from the start of the load)", async () => {
+    const api = fakeApi(ADMIN, {
+      ...SETTINGS,
+      source: { ...SETTINGS.source, primary_color: "org" },
+    });
+    await showKnown(api, [ADMIN]);
+    await userEvent.click(
+      screen.getByTestId("org-settings-clear-primary_color"),
+    );
+    await userEvent.click(
+      await screen.findByTestId("scope-members-confirm-ok"),
+    );
+    await waitFor(() => expect(api.me).toHaveBeenCalledTimes(1));
   });
 });
