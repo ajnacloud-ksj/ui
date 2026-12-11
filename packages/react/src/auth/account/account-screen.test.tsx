@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -125,6 +125,7 @@ describe("profile", () => {
 describe("password", () => {
   it("shows the rule, names what a new password misses, and blocks the save", async () => {
     await show(fakeApi());
+    await userEvent.click(screen.getByTestId("account-password-open"));
     expect(byId("account-password-rule")?.textContent).toContain(
       "at least 12 characters",
     );
@@ -142,6 +143,7 @@ describe("password", () => {
     const api = fakeApi();
     const [current, proposed] = [fakePassword(), fakePassword()];
     await show(api);
+    await userEvent.click(screen.getByTestId("account-password-open"));
     await userEvent.type(field("account-password-current"), current);
     await userEvent.type(field("account-password-new"), proposed);
     await userEvent.type(field("account-password-repeat"), proposed);
@@ -152,6 +154,7 @@ describe("password", () => {
   it("refuses two different new passwords before sending", async () => {
     const api = fakeApi();
     await show(api);
+    await userEvent.click(screen.getByTestId("account-password-open"));
     await userEvent.type(field("account-password-current"), fakePassword());
     await userEvent.type(field("account-password-new"), fakePassword());
     await userEvent.type(field("account-password-repeat"), fakePassword());
@@ -174,6 +177,7 @@ describe("password", () => {
       );
       const proposed = fakePassword();
       await show(api);
+      await userEvent.click(screen.getByTestId("account-password-open"));
       await userEvent.type(field("account-password-current"), fakePassword());
       await userEvent.type(field("account-password-new"), proposed);
       await userEvent.type(field("account-password-repeat"), proposed);
@@ -196,9 +200,8 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
     const api = fakeApi({ ...PROFILE, has_authenticator: false });
     const [password, code] = [fakePassword(), fakeOneTimeCode()];
     await show(api);
-    expect(byId("account-authenticator-begin")?.textContent).toBe(
-      "Add an authenticator",
-    );
+    await userEvent.click(screen.getByTestId("account-authenticator-open"));
+    expect(byId("account-authenticator-begin")?.textContent).toBe("Continue");
     expect(byId("account-authenticator-current-code")).toBeNull();
     await userEvent.type(field("account-authenticator-password"), password);
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
@@ -216,6 +219,7 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
     const api = fakeApi();
     const [password, code] = [fakePassword(), fakeOneTimeCode()];
     await show(api);
+    await userEvent.click(screen.getByTestId("account-authenticator-open"));
     await userEvent.type(field("account-authenticator-password"), password);
     await typeCode("account-authenticator-current-code", code);
     await userEvent.click(screen.getByTestId("account-authenticator-begin"));
@@ -231,6 +235,7 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
       new AccountError("reauth", 403),
     );
     await show(api);
+    await userEvent.click(screen.getByTestId("account-authenticator-open"));
     await userEvent.type(
       field("account-authenticator-password"),
       fakePassword(),
@@ -247,6 +252,7 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
       new AccountError("wrong_password", 400),
     );
     await show(api);
+    await userEvent.click(screen.getByTestId("account-authenticator-open"));
     await userEvent.type(
       field("account-authenticator-password"),
       fakePassword(),
@@ -260,6 +266,7 @@ describe("authenticator (step-up = a sign-in within the hour)", () => {
 
   async function reachSetup(api: AccountApi) {
     await show(api);
+    await userEvent.click(screen.getByTestId("account-authenticator-open"));
     await userEvent.type(
       field("account-authenticator-password"),
       fakePassword(),
@@ -322,7 +329,7 @@ describe("sessions and memberships", () => {
     vi.mocked(api.sessions).mockRejectedValueOnce(
       new AccountError("unexpected", 404, "HTTP 404"),
     );
-    await show(api);
+    await show(api, { onSignedOutEverywhere: vi.fn() });
     expect(
       (await screen.findByTestId("account-sessions-unavailable")).textContent,
     ).toContain("not available");
@@ -337,12 +344,14 @@ describe("sessions and memberships", () => {
     vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
       new AccountError("reauth", 403),
     );
-    await show(api);
+    const onSignedOutEverywhere = vi.fn();
+    await show(api, { onSignedOutEverywhere });
     await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
     await confirm();
     expect(
       (await screen.findByTestId("account-sessions-error")).textContent,
     ).toContain("Sign in again");
+    expect(onSignedOutEverywhere).not.toHaveBeenCalled();
   });
 
   it("names each membership, says when the cockpit lists no name, and opens one through the host", async () => {
@@ -378,5 +387,191 @@ describe("explicit states", () => {
   it("never says the internal word on the screen", async () => {
     await show(fakeApi());
     expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
+  });
+});
+
+describe("My account as the approved v3 board", () => {
+  it("has the page title and the line under it", async () => {
+    await show(fakeApi());
+    expect(
+      screen.getByRole("heading", { level: 1, name: "My account" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your name, your sign-in, and the places where you are a member.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("groups the parts in the cards Profile, Sign-in and Where you are a member", async () => {
+    await show(fakeApi(), { onSignedOutEverywhere: vi.fn() });
+    const profile = screen.getByRole("region", { name: "Profile" });
+    expect(within(profile).getByTestId("account-email").textContent).toBe(
+      "ana@example.test",
+    );
+    expect(
+      within(profile).getByText("You sign in with this email."),
+    ).toBeTruthy();
+    const signIn = screen.getByRole("region", { name: "Sign-in" });
+    expect(
+      within(signIn).getByRole("button", { name: "Change the password" }),
+    ).toBeTruthy();
+    expect(
+      within(signIn).getByRole("button", { name: "Replace the authenticator" }),
+    ).toBeTruthy();
+    expect(
+      within(signIn).getByRole("button", { name: "Sign out everywhere" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Where you are a member" }),
+    ).toBeTruthy();
+  });
+
+  it("opens the password form only from its row", async () => {
+    await show(fakeApi());
+    expect(byId("account-password-current")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change the password" }),
+    );
+    expect(byId("account-password-current")).not.toBeNull();
+  });
+
+  it("says whether an authenticator is set up, and names the action for each case", async () => {
+    await show(fakeApi());
+    const signIn = screen.getByRole("region", { name: "Sign-in" });
+    expect(within(signIn).getByText("Set up")).toBeTruthy();
+    expect(byId("account-authenticator-password")).toBeNull();
+    await userEvent.click(
+      within(signIn).getByRole("button", { name: "Replace the authenticator" }),
+    );
+    expect(byId("account-authenticator-password")).not.toBeNull();
+  });
+
+  it("offers to set up an authenticator when there is none", async () => {
+    await show(fakeApi({ ...PROFILE, has_authenticator: false }));
+    const signIn = screen.getByRole("region", { name: "Sign-in" });
+    expect(within(signIn).getByText("Not set up")).toBeTruthy();
+    expect(
+      within(signIn).getByRole("button", { name: "Set up an authenticator" }),
+    ).toBeTruthy();
+  });
+
+  it("offers no Sign out everywhere unless the host says where the person goes after it", async () => {
+    await show(fakeApi());
+    expect(byId("account-sign-out-everywhere")).toBeNull();
+  });
+
+  it("Sign out everywhere: a confirmation first, then the route, then the host's sign-in page", async () => {
+    const api = fakeApi();
+    const onSignedOutEverywhere = vi.fn();
+    await show(api, { parts: { sessions: false }, onSignedOutEverywhere });
+    expect(api.sessions).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    expect(api.signOutEverywhere).not.toHaveBeenCalled();
+    const dialog = (await screen.findByTestId("scope-members-confirm"))
+      .textContent;
+    expect(dialog).toContain("Every session ends, this one too.");
+    // The /v1/me routes send the person an email; they keep no audit trail.
+    expect(dialog).toContain("We send you an email about this change.");
+    expect(dialog).not.toContain("audit trail");
+    await confirm();
+    expect(api.signOutEverywhere).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onSignedOutEverywhere).toHaveBeenCalledTimes(1));
+  });
+
+  it("lists each place with its kind and the role in words", async () => {
+    await show(fakeApi());
+    const org = await screen.findByTestId("account-membership-org:acme");
+    expect(org.textContent).toContain("Acme");
+    expect(org.textContent).toContain("Organisation");
+    expect(org.textContent).toContain("Role: Admin");
+    expect(byId("account-membership-app:acme:gone")?.textContent).toContain(
+      "App",
+    );
+  });
+
+  it("says that an owner is in every app only when the person owns an organisation", async () => {
+    const api = fakeApi();
+    await show(api);
+    await screen.findByTestId("account-membership-org:acme");
+    expect(
+      screen.queryByText(
+        "An organisation owner is a member of every app automatically.",
+      ),
+    ).toBeNull();
+  });
+
+  it("shows the owner note for an organisation owner", async () => {
+    const api = fakeApi();
+    vi.mocked(api.memberships).mockResolvedValueOnce([
+      {
+        scope: "org:acme",
+        kind: "org",
+        org: "acme",
+        app_ns: null,
+        role_name: "owner",
+        label: "Acme",
+      },
+    ]);
+    await show(api);
+    expect(
+      await screen.findByText(
+        "An organisation owner is a member of every app automatically.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("a step-up refusal offers the host's Sign in again (as Members, Roles, Settings)", () => {
+  it("Sign out everywhere refused with reauth: the banner has Sign in again, and it calls the host", async () => {
+    const api = fakeApi();
+    vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
+      new AccountError("reauth", 403),
+    );
+    const onSignInAgain = vi.fn();
+    const onSignedOutEverywhere = vi.fn();
+    await show(api, { onSignInAgain, onSignedOutEverywhere });
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    await confirm();
+    const banner = await screen.findByTestId("account-sessions-error");
+    await userEvent.click(
+      within(banner).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(onSignInAgain).toHaveBeenCalledTimes(1);
+    expect(onSignedOutEverywhere).not.toHaveBeenCalled();
+  });
+
+  it("the authenticator refused with reauth: the banner has Sign in again", async () => {
+    const api = fakeApi({ ...PROFILE, has_authenticator: false });
+    vi.mocked(api.beginAuthenticator).mockRejectedValueOnce(
+      new AccountError("reauth", 403),
+    );
+    const onSignInAgain = vi.fn();
+    await show(api, { onSignInAgain });
+    await userEvent.click(screen.getByTestId("account-authenticator-open"));
+    await userEvent.type(
+      field("account-authenticator-password"),
+      fakePassword(),
+    );
+    await userEvent.click(screen.getByTestId("account-authenticator-begin"));
+    const banner = await screen.findByTestId("account-authenticator-error");
+    await userEvent.click(
+      within(banner).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(onSignInAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("another refusal, or no host prop: no Sign in again button", async () => {
+    const api = fakeApi();
+    vi.mocked(api.signOutEverywhere).mockRejectedValueOnce(
+      new AccountError("unavailable", 503),
+    );
+    await show(api, { onSignInAgain: vi.fn(), onSignedOutEverywhere: vi.fn() });
+    await userEvent.click(screen.getByTestId("account-sign-out-everywhere"));
+    await confirm();
+    const banner = await screen.findByTestId("account-sessions-error");
+    expect(
+      within(banner).queryByRole("button", { name: "Sign in again" }),
+    ).toBeNull();
   });
 });

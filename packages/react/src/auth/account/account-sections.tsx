@@ -78,33 +78,47 @@ export function ProfileSection({ api, profile, onChanged }: SectionProps) {
     if (!failure) onChanged();
   }
   return (
-    <section aria-label="Profile" className="space-y-3">
-      <h3 className="text-base font-semibold">Profile</h3>
-      <p className="text-sm">
-        Email: <span data-testid="account-email">{profile.email}</span>
-      </p>
-      <form className="space-y-3" onSubmit={(e) => void save(e)}>
-        <Field>
-          <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+    <section
+      aria-labelledby={`${id}-profile`}
+      className="flex flex-col gap-4 rounded-ajna-lg border border-ajna-border bg-ajna-card p-5"
+    >
+      <h2 id={`${id}-profile`} className="m-0 text-base font-semibold">
+        Profile
+      </h2>
+      <form className="flex flex-col gap-1.5" onSubmit={(e) => void save(e)}>
+        <FieldLabel htmlFor={`${id}-name`} className="font-semibold">
+          Name
+        </FieldLabel>
+        <div className="flex flex-wrap gap-2">
           <Input
             id={`${id}-name`}
+            className="min-w-0 flex-[1_1_12rem]"
             value={name}
             onChange={(e) => setName(e.target.value)}
             data-testid="account-name"
           />
-        </Field>
-        <Button
-          type="submit"
-          disabled={
-            name.trim() === "" ||
-            name.trim().length > NAME_MAX ||
-            name.trim() === profile.name
-          }
-          data-testid="account-name-save"
-        >
-          Save the name
-        </Button>
+          <Button
+            type="submit"
+            disabled={
+              name.trim() === "" ||
+              name.trim().length > NAME_MAX ||
+              name.trim() === profile.name
+            }
+            data-testid="account-name-save"
+          >
+            Save the name
+          </Button>
+        </div>
       </form>
+      <div className="flex flex-col gap-1 border-t border-ajna-border pt-4">
+        <span className="text-sm font-semibold">Email</span>
+        <span className="text-sm" data-testid="account-email">
+          {profile.email}
+        </span>
+        <span className="text-sm text-ajna-muted-foreground">
+          You sign in with this email.
+        </span>
+      </div>
       <Outcome error={error} done={done} id="account-name" />
     </section>
   );
@@ -139,8 +153,7 @@ export function PasswordSection({
     setDone(failure ? null : "Your password is changed.");
   }
   return (
-    <section aria-label="Password" className="space-y-3">
-      <h3 className="text-base font-semibold">Password</h3>
+    <div className="space-y-3">
       <p
         className="text-sm text-ajna-muted-foreground"
         data-testid="account-password-rule"
@@ -193,6 +206,6 @@ export function PasswordSection({
         </Button>
       </form>
       <Outcome error={error} done={done} id="account-password" />
-    </section>
+    </div>
   );
 }
