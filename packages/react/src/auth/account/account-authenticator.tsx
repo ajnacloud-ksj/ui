@@ -25,6 +25,9 @@ interface AuthenticatorSectionProps {
   api: AccountApi;
   profile: Profile;
   onChanged: () => void;
+  /** The host's way to sign in again and come back. Given: a step-up refusal (reauth) of this
+   *  screen's own changes shows a "Sign in again" button that calls it. */
+  onSignInAgain?: () => void;
 }
 
 /**
@@ -36,11 +39,14 @@ export function AuthenticatorSection({
   api,
   profile,
   onChanged,
+  onSignInAgain,
 }: AuthenticatorSectionProps) {
   const id = useId();
   const [setup, setSetup] = useState<AuthenticatorSetup | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The refusal was the step-up (an old sign-in): the banner offers the host's Sign in again.
+  const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
   async function begin(proof: AuthenticatorProof) {
@@ -50,6 +56,7 @@ export function AuthenticatorSection({
       setDone(null);
     } catch (failure) {
       setError(accountErrorMessage(failure));
+      setReauth(failure instanceof AccountError && failure.code === "reauth");
     }
   }
   /** The re-proof: the current password, plus the current code when one exists. */
@@ -72,6 +79,7 @@ export function AuthenticatorSection({
         "Your current authenticator app stops working when the new one is on.",
       confirmText: "Replace",
       destructive: true,
+      notice: "email",
       run: () => begin(proof),
     });
   }
@@ -85,6 +93,7 @@ export function AuthenticatorSection({
       await api.verifyAuthenticator(code);
     } catch (failure) {
       setError(accountErrorMessage(failure));
+      setReauth(failure instanceof AccountError && failure.code === "reauth");
       // A wrong code can be typed again; any other refusal ends this set-up.
       const retry =
         failure instanceof AccountError && failure.code === "code_mismatch";
@@ -100,13 +109,7 @@ export function AuthenticatorSection({
   }
 
   return (
-    <section aria-label="Authenticator" className="space-y-3">
-      <h3 className="text-base font-semibold">Authenticator</h3>
-      <p className="text-sm" data-testid="account-authenticator-state">
-        {profile.has_authenticator
-          ? "Your account uses an authenticator app."
-          : "Your account has no authenticator app."}
-      </p>
+    <div className="space-y-3">
       {setup === null ? (
         <form className="space-y-3" onSubmit={start}>
           <Field>
@@ -127,9 +130,7 @@ export function AuthenticatorSection({
             />
           )}
           <Button type="submit" data-testid="account-authenticator-begin">
-            {profile.has_authenticator
-              ? "Replace the authenticator"
-              : "Add an authenticator"}
+            Continue
           </Button>
         </form>
       ) : (
@@ -168,6 +169,13 @@ export function AuthenticatorSection({
           size="sm"
           data-testid="account-authenticator-error"
           title={error}
+          action={
+            reauth && onSignInAgain ? (
+              <Banner.Action onClick={onSignInAgain}>
+                Sign in again
+              </Banner.Action>
+            ) : undefined
+          }
         />
       )}
       {done && (
@@ -179,6 +187,6 @@ export function AuthenticatorSection({
         />
       )}
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />
-    </section>
+    </div>
   );
 }

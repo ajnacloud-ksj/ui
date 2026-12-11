@@ -21,6 +21,10 @@ export interface ConfirmRequest {
    *  are read again. Without it the caller's own /me here is read again too (a role change,
    *  suspend or remove may be the caller's own). */
   keepsMe?: boolean;
+  /** How the change is recorded, said at the end of the description. Without it: the cockpit's
+   *  audit trail (members, roles, settings). "email": the person's own /v1/me routes, which keep
+   *  no audit trail and send the person an email about the change. */
+  notice?: "email";
 }
 
 interface ConfirmDialogProps {
@@ -47,7 +51,10 @@ export function ConfirmDialog({ request, onClose }: ConfirmDialogProps) {
         <DialogHeader>
           <DialogTitle>{request?.title}</DialogTitle>
           <DialogDescription>
-            {request?.description} The change is recorded in the audit trail.
+            {request?.description}{" "}
+            {request?.notice === "email"
+              ? "We send you an email about this change."
+              : "The change is recorded in the audit trail."}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
