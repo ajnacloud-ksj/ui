@@ -59,6 +59,10 @@ export const STEP_ERROR_CODES = [
   "admin_mfa_contact_admin",
   // a security block on a step after the password (SDK #869): the flow ends
   "sign_in_blocked",
+  // the SDK cannot name the authenticator entry now (its env setting): the step fails, try later
+  "authenticator_name_unavailable",
+  // a sign-out whose refresh token could not be ended at the provider (the operator host, SDK S-C)
+  "revoke_failed",
   "reload",
   "unavailable",
 ] as const;

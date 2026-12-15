@@ -421,6 +421,8 @@ describe("the answer codes the page knows", () => {
       "forbidden",
       "admin_mfa_contact_admin",
       "sign_in_blocked",
+      "authenticator_name_unavailable",
+      "revoke_failed",
       "reload",
       "unavailable",
     ]);
