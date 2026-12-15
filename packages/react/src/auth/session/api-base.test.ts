@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { resolveApiBase } from "./api-base";
+import { appApiBase, resolveApiBase } from "./api-base";
+import { configureAppSession } from "./config";
 
 const APEX = "https://myapp.example.test/api/v1";
 
@@ -85,5 +86,52 @@ describe("resolveApiBase", () => {
     expect(
       compose("https://myappapi.example.test", "https://myapp.example.test"),
     ).toBe("https://myappapi.example.test/v1");
+  });
+});
+
+describe("resolveApiBase on a door the resolver answered (custom-domain design §9)", () => {
+  const CUSTOM = "https://takshaai-test.triviz.cloud";
+  const INJECTED = "https://takshaai.samagra.cloud/api/v1";
+
+  afterEach(async () => {
+    (await import("./doors")).resetDoorForTests();
+    vi.unstubAllGlobals();
+  });
+
+  async function withDoor(address: string) {
+    const doors = await import("./doors");
+    vi.stubGlobal("window", { location: { hostname: new URL(address).hostname } });
+    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            org: "ajna",
+            app: "takshaai",
+            env: "dev",
+            address,
+            portal_address: "https://ajna.samagra.cloud",
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    configureAppSession({
+      fallbackPortalHost: "portal.samagra.cloud",
+      apiUrl: INJECTED,
+      cockpitApiUrl: "https://cockpit-api.samagra.cloud",
+    });
+    await doors.loadDoor();
+  }
+
+  it("a custom host the resolver answered talks to its OWN /api (no cross-origin base)", async () => {
+    await withDoor(CUSTOM);
+    expect(resolveApiBase(INJECTED, CUSTOM)).toBe("/api/v1");
+    expect(appApiBase(INJECTED, CUSTOM)).toBe("/api/v1");
+  });
+
+  it("without a door answer a host outside the app keeps the absolute base", () => {
+    expect(resolveApiBase(INJECTED, CUSTOM)).toBe(INJECTED);
   });
 });

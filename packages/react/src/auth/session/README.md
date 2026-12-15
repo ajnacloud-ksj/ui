@@ -79,8 +79,15 @@ Headers and cookies:
 - A write (any method except GET, HEAD and OPTIONS) also sends `X-Ajna-CSRF`
   with the value of the readable `__Host-ajna_csrf` cookie (double submit).
   Without it, the backend answers 403.
-- `/auth/me` and `/auth/oidc/refresh` send `X-Tenant-ID` on a tenant door, so
-  the SDK picks the role for that organisation.
+- `/auth/me` and `/auth/oidc/refresh` send `X-Tenant-ID` on a door, so the SDK
+  picks the role for that organisation. The tenant is the `org` of the door
+  that the cockpit's resolver answers for the page's host
+  (`GET {cockpitApiUrl}/v1/public/doors?host=`, `doors.ts`). This is also true
+  on a custom host. No answer gives no tenant. An unreachable resolver gives no
+  tenant and the page says that sign-in is not available. Local dev with no
+  `cockpitApiUrl`: only `<tenant>.<app>.localhost` names a tenant.
+- At boot, a page on another address of its door goes to the door's chosen
+  address before any sign-in. `/api` paths never move.
 - The page never sends `Authorization`.
 - A failed callback returns to `/?auth_error=<code>`. The codes are
   `login_required`, `denied`, `flow`, `state`, `exchange`, `id_token`,
@@ -99,14 +106,16 @@ Headers and cookies:
 | `RequireSession`, `SignInGate`                                                                                            | route guard           |
 | `installSessionInterceptors`                                                                                              | axios 401 interceptor |
 | `resolvePortalUrl`, `portalSignOutUrl`                                                                                    | portal URLs           |
+| `loadDoor`, `currentDoor`, `currentDoorState`, `doorRedirectUrl`, `Door`, `DoorState`, `currentTenantSlug`                | the door and tenant   |
 | `parseIdleMinutes`, `readStoredIdleMinutes`, `storeIdleMinutes`, `IDLE_MINUTES_KEY`                                       | idle-limit storage    |
 
 ## Dependencies
 
 The module imports only its own files, `react`, `axios` (an optional peer) and
-`@ajnacloud/ui`. The platform host rules live here too: `tenant-host.ts` (the
-tenant from the host) and `api-base.ts` (the same-origin API base). They are
-exported, so an app's API client uses the same rules and keeps no copy. The
+`@ajnacloud/ui`. The door rules live here too: `doors.ts` (the resolver's
+answer), `tenant-host.ts` (the tenant from that answer) and `api-base.ts` (the
+same-origin API base). They are exported, so an app's API client uses the same
+rules and keeps no copy. Nothing reads a tenant from the host's shape. The
 app's build settings come only from `configureAppSession()`.
 
 ## How an app uses it

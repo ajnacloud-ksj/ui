@@ -1,27 +1,24 @@
 /**
  * The org portal: where people sign in, and where the app sends them after a sign-out.
  *
- * - The app's portalOrgHost setting (configureAppSession) wins when set.
- * - Otherwise derived from the current host. Platform zones have 2 labels:
- *   {tenant}.{app}.{zone} (4 labels) → the ORG door {tenant}.{zone}
- *   {app}.{zone}          (3 labels) → the central portal portal.{zone}
- * - localhost / bare hosts have no zone: the fallbackPortalHost setting.
+ * - The door's `portal_address`, from the cockpit's resolver (doors.ts; custom-domain design
+ *   §9): the one source on every door, custom hosts included.
+ * - Without a door (the bare app host, local dev, an unreachable resolver): the app's pinned
+ *   portalOrgHost setting (configureAppSession) when set, else the fallbackPortalHost setting.
+ *   The host's labels are never counted.
  *
- * Moved from components/app-switcher.tsx so the sign-out can use it too.
+ * The door is the page's own (loaded at boot), so no host is passed.
  */
 import { sessionConfig } from "./config";
+import { currentDoor } from "./doors";
 
-export function resolvePortalUrl(
-  hostname: string = window.location.hostname,
-): string {
+export function resolvePortalUrl(): string {
+  const door = currentDoor();
+  if (door) return door.portalAddress;
   const { portalOrgHost: configured, fallbackPortalHost } = sessionConfig();
   // Validated by configureAppSession: a plain host in the platform zone.
   if (configured) return `https://${configured}`;
-  const labels = hostname.toLowerCase().split(":")[0].split(".");
-  if (labels.length < 3) return `https://${fallbackPortalHost}`;
-  const zone = labels.slice(-2).join(".");
-  if (labels.length >= 4) return `https://${labels[0]}.${zone}`;
-  return `https://portal.${zone}`;
+  return `https://${fallbackPortalHost}`;
 }
 
 /**
@@ -34,7 +31,7 @@ export function portalSignOutUrl(
   reason: "user" | "idle" = "user",
   location: Pick<Location, "hostname" | "host"> = window.location,
 ): string {
-  const url = new URL(resolvePortalUrl(location.hostname));
+  const url = new URL(resolvePortalUrl());
   url.searchParams.set("signed_out", location.host);
   if (reason === "idle") url.searchParams.set("reason", "idle");
   return url.toString();

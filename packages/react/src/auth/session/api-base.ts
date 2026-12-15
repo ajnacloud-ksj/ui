@@ -1,3 +1,5 @@
+import { currentDoor } from "./doors";
+
 /**
  * Resolve the API base so a page always talks to the origin that served it.
  *
@@ -26,6 +28,10 @@
  * on `localhost:8000`, which shares a hostname but is a DIFFERENT origin. Comparing hostnames
  * alone would silently redirect that dev's calls into the vite server and 404 every one.
  *
+ * A page on a door the cockpit's resolver answered (doors.ts) is served by that app's
+ * distribution, whatever its host (a custom domain such as `takshaai-test.triviz.cloud` is
+ * neither the injected host nor under it): its `/api` is same-origin, so the base is the path.
+ *
  * Origin only — callers keep their own `/v1` convention on top of the result.
  */
 export function resolveApiBase(
@@ -44,6 +50,8 @@ export function resolveApiBase(
   } catch {
     return raw; // unparseable: leave exactly as configured rather than guessing
   }
+
+  if (currentDoor()) return target.pathname.replace(/\/+$/, "");
 
   const hereHost = here.hostname.toLowerCase().replace(/\.$/, "");
   const targetHost = target.hostname.toLowerCase().replace(/\.$/, "");

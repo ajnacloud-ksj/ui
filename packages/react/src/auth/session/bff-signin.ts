@@ -1,5 +1,11 @@
 import { cookieModeHeaders, cookieModeUrl } from "./cookie-session";
 import {
+  currentDoorState,
+  doorRedirectUrl,
+  type DoorState,
+  loadDoor,
+} from "./doors";
+import {
   clearIdleState,
   enforceIdleTimeout,
   markActivity,
@@ -11,12 +17,7 @@ import {
   setSessionUser,
   userFromMe,
 } from "./session-store";
-import {
-  classifyHost,
-  configuredAppHost,
-  currentDefaultTenantDoorUrl,
-  currentTenantSlug,
-} from "./tenant-host";
+import { currentTenantSlug } from "./tenant-host";
 
 /**
  * Sign-in is a platform feature. This app has no sign-in page, no password form and no token.
@@ -81,6 +82,8 @@ const UNREACHABLE_MESSAGE =
   "Could not reach the app to check your sign-in. Check your connection and try again.";
 const ORG_ADDRESS_MESSAGE =
   "Sign in through your organisation's address, not the app's shared address.";
+const DOOR_UNAVAILABLE_MESSAGE =
+  "Sign-in is not available right now. Please try again later.";
 const NO_SAME_ORIGIN_MESSAGE =
   "Sign-in needs the app's API on this page's own address (/api). " +
   "Open the app through your organisation's address.";
@@ -214,11 +217,23 @@ export function bffStartUrl(options: IBffStartOptions = {}): string | null {
   return url.toString();
 }
 
-/** Is this page the app's shared (bare) host? The cockpit has no callback for it (#159). */
-export function isBareAppHost(
-  hostname: string = window.location.hostname,
-): boolean {
-  return classifyHost(hostname, configuredAppHost()).kind === "app";
+/**
+ * Does this page serve NO door? The cockpit's resolver knows no (org, app) for its host: the
+ * app's shared (bare) host, or an unknown one. The cockpit has no callback for it (#159), so it
+ * cannot sign in. (An unreachable resolver is not "no door": it says so, see below.)
+ */
+export function isBareAppHost(): boolean {
+  const kind = currentDoorState().kind;
+  return kind === "none" || kind === "unloaded";
+}
+
+/** The door redirect bootSession started (design §8), or null. */
+let doorRedirect: string | null = null;
+
+/** The door state, asking the resolver only when this page has not asked yet. */
+async function ensureDoor(): Promise<DoorState> {
+  const known = currentDoorState();
+  return known.kind === "unloaded" ? loadDoor() : known;
 }
 
 /** Set when this page has started the sign-in: the page is leaving, so a second start waits. */
@@ -317,6 +332,7 @@ export function signInStopReason(
 ): string {
   const fromCallback = authErrorMessage(authErrorCode(search));
   if (fromCallback) return fromCallback;
+  if (currentDoorState().kind === "unavailable") return DOOR_UNAVAILABLE_MESSAGE;
   if (bootResult === "account_failed") return ACCOUNT_FAILED_MESSAGE;
   if (bootResult === "unreachable") return UNREACHABLE_MESSAGE;
   if (autoStartCount()[1] >= MAX_AUTO_STARTS) return TOO_MANY_STARTS_MESSAGE;
@@ -332,8 +348,8 @@ export function signInUnavailableReason(): string {
 /**
  * What the route guard does for a page with no signed-in user:
  * - "leaving": a sign-out is under way; show that, start nothing.
- * - "door": the bare app host with a dev default tenant (VITE_DEFAULT_TENANT): go to its door.
- * - "unavailable": this page cannot sign in at all (the bare host, a cross-origin API).
+ * - "door": this page is another address of its door: go to the chosen one (design §8).
+ * - "unavailable": this page cannot sign in at all (no door, a cross-origin API).
  * - "stopped": the loop guard holds (see signInStopReason); show why, and offer one retry.
  * - "start": go to the BFF sign-in now, with no click.
  * Read it ONCE when the guard mounts: starting the sign-in sets the loop guard's mark.
@@ -343,7 +359,7 @@ export type TSignInDecision =
   | { kind: "start" }
   | { kind: "door"; url: string }
   | { kind: "unavailable"; message: string }
-  /** `retry`: "reload" when the backend did not answer, else "sign-in" (one more start). */
+  /** `retry`: "reload" when the backend or the door resolver did not answer, else "sign-in". */
   | { kind: "stopped"; message: string; retry: "reload" | "sign-in" };
 
 export function signInDecision(
@@ -351,13 +367,14 @@ export function signInDecision(
   search: string = window.location.search,
 ): TSignInDecision {
   if (leaving) return { kind: "leaving" };
-  const door = isBareAppHost() ? currentDefaultTenantDoorUrl(false) : null;
-  if (door) return { kind: "door", url: door };
+  if (doorRedirect) return { kind: "door", url: doorRedirect };
   const unavailable = signInUnavailableReason();
   if (unavailable) return { kind: "unavailable", message: unavailable };
   const stopped = signInStopReason(search);
   if (stopped) {
-    const retry = bootResult === "unreachable" ? "reload" : "sign-in";
+    const unanswered =
+      bootResult === "unreachable" || currentDoorState().kind === "unavailable";
+    const retry = unanswered ? "reload" : "sign-in";
     return { kind: "stopped", message: stopped, retry };
   }
   return { kind: "start" };
@@ -458,13 +475,25 @@ function isTransient(status: number): boolean {
 }
 
 /**
- * The boot step, before React mounts: drop the old browser tokens, then ask the backend who is
- * signed in. A 401 gets ONE refresh attempt and one more `/auth/me`. The bare app host cannot
- * sign in, so it has no session to ask about.
+ * The boot step, before React mounts: drop the old browser tokens, ask the cockpit's resolver
+ * which door this host serves, then ask the backend who is signed in. A 401 gets ONE refresh
+ * attempt and one more `/auth/me`.
+ * - Another address of the door: the page goes to the chosen address first (design §8).
+ * - No door (the bare app host) or an unreachable resolver: no session to ask about; the route
+ *   guard says why (fail closed: no tenant is guessed).
  */
 export async function bootSession(): Promise<TBootResult> {
   purgeBrowserTokens();
-  if (isBareAppHost()) return finishBoot("skipped", null);
+  const door = await ensureDoor();
+  if (door.kind === "door") {
+    const there = doorRedirectUrl(window.location, door.door);
+    if (there) {
+      doorRedirect = there;
+      window.location.replace(there);
+      return finishBoot("skipped", null);
+    }
+  }
+  if (door.kind !== "door" && door.kind !== "local") return finishBoot("skipped", null);
   let me = await fetchMe();
   // A cold backend (5xx, no answer) gets ONE retry before the page says anything.
   if ("status" in me && isTransient(me.status)) {

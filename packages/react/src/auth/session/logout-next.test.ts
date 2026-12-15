@@ -2,8 +2,9 @@
  * The logout's `next` (ajna-cloud-sdk 4.10.0): followed only when it is the org portal this page
  * signs out to (https, no userinfo, the same origin as resolvePortalUrl()).
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { loadDoor, resetDoorForTests } from "./doors";
 import { logoutNextUrl } from "./logout-next";
 import { resetSessionEnv, stubSessionEnv } from "./testing/env";
 
@@ -12,27 +13,54 @@ const NEXT =
   "https://acme.example.test/api/v1/portal/logout?return_to=https%3A%2F%2Facme.example.test%2F";
 
 beforeEach(() => resetSessionEnv());
-afterEach(() => resetSessionEnv());
+afterEach(() => {
+  resetDoorForTests();
+  vi.unstubAllGlobals();
+  resetSessionEnv();
+});
+
+/** The page's door, as boot loads it: its portal is the org portal `acme.example.test`. */
+async function onDoor(): Promise<void> {
+  vi.stubGlobal("window", { location: { hostname: DOOR_HOST } });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          org: "acme",
+          app: "myapp",
+          env: "dev",
+          address: `https://${DOOR_HOST}`,
+          portal_address: "https://acme.example.test",
+        }),
+        { status: 200 },
+      ),
+    ),
+  );
+  stubSessionEnv("VITE_COCKPIT_API_URL", "https://cockpit-api.example.test");
+  await loadDoor();
+}
 
 describe("logoutNextUrl", () => {
-  it("follows the org portal's https sign-out", () => {
-    expect(logoutNextUrl({ ok: true, next: NEXT }, DOOR_HOST)).toBe(NEXT);
+  it("follows the org portal's https sign-out", async () => {
+    await onDoor();
+    expect(logoutNextUrl({ ok: true, next: NEXT })).toBe(NEXT);
   });
 
-  it("reads next inside the {success, data} envelope", () => {
+  it("reads next inside the {success, data} envelope", async () => {
+    await onDoor();
     expect(
       logoutNextUrl(
-        { success: true, data: { ok: true, next: NEXT } },
-        DOOR_HOST,
-      ),
+        { success: true, data: { ok: true, next: NEXT } }),
     ).toBe(NEXT);
   });
 
   it("follows the pinned portal host (portalOrgHost) when the build sets one", () => {
     stubSessionEnv("VITE_PORTAL_ORG_HOST", "org.example.test");
     const next = "https://org.example.test/api/v1/portal/logout";
-    expect(logoutNextUrl({ ok: true, next }, DOOR_HOST)).toBe(next);
-    expect(logoutNextUrl({ ok: true, next: NEXT }, DOOR_HOST)).toBeNull();
+    expect(logoutNextUrl({ ok: true, next })).toBe(next);
+    expect(logoutNextUrl({ ok: true, next: NEXT })).toBeNull();
   });
 
   it.each([
@@ -64,15 +92,12 @@ describe("logoutNextUrl", () => {
     ["no body", null],
     ["a string body", "ok"],
   ])("keeps the current sign-out for %s", (_, body) => {
-    expect(logoutNextUrl(body, DOOR_HOST)).toBeNull();
+    expect(logoutNextUrl(body)).toBeNull();
   });
 
   it("follows nothing to localhost, even from a local page", () => {
     expect(
-      logoutNextUrl(
-        { ok: true, next: "https://localhost/logout" },
-        "localhost",
-      ),
+      logoutNextUrl({ ok: true, next: "https://localhost/logout" }),
     ).toBeNull();
   });
 });

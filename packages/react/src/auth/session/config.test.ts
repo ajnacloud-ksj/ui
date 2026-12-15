@@ -45,8 +45,34 @@ describe("configureAppSession portalOrgHost", () => {
       ...BASE,
       portalOrgHost: "https://acme.example.test/",
     });
-    expect(resolvePortalUrl("app.example.test")).toBe(
+    expect(resolvePortalUrl()).toBe(
       "https://acme.example.test",
+    );
+  });
+});
+
+describe("configureAppSession cockpitApiUrl", () => {
+  it.each([
+    ["https://cockpit-api.samagra.cloud", "https://cockpit-api.samagra.cloud"],
+    ["https://cockpit-api.samagra.cloud/", "https://cockpit-api.samagra.cloud"],
+    ["https://cockpit.samagra.cloud/api/v1", "https://cockpit.samagra.cloud/api/v1"],
+    ["", ""],
+    [undefined, ""],
+  ])("accepts %j as %j", (value, stored) => {
+    configureAppSession({ ...BASE, cockpitApiUrl: value });
+    expect(sessionConfig().cockpitApiUrl).toBe(stored);
+  });
+
+  it.each([
+    "http://cockpit-api.samagra.cloud",
+    "cockpit-api.samagra.cloud",
+    "https://user:pw@cockpit-api.samagra.cloud",
+    "https://cockpit-api.samagra.cloud/?x=1",
+    "https://cockpit-api.samagra.cloud/#x",
+    "javascript:alert(1)",
+  ])("refuses %j", (value) => {
+    expect(() => configureAppSession({ ...BASE, cockpitApiUrl: value })).toThrow(
+      /cockpitApiUrl must be an https URL/,
     );
   });
 });
