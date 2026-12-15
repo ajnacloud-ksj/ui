@@ -7,16 +7,14 @@
  *
  *   configureAppSession({
  *     apiUrl: import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE || "",
- *     defaultTenant: import.meta.env.VITE_DEFAULT_TENANT,
  *     portalOrgHost: import.meta.env.VITE_PORTAL_ORG_HOST,
+ *     cockpitApiUrl: import.meta.env.VITE_COCKPIT_API_URL,
  *     fallbackPortalHost: "portal.<zone>",
  *   })
  */
 export interface AppSessionConfig {
   /** The injected API url (`https://<ui host>/api/v1`), or "" when none is configured. */
   apiUrl: string;
-  /** Dev only: the bare app host goes to this tenant's door. "" = none (prod). */
-  defaultTenant: string;
   /**
    * The org portal host, when the build pins it: a plain host name in the same zone as
    * fallbackPortalHost (an optional leading "https://" and trailing "/" are stripped; anything
@@ -25,6 +23,12 @@ export interface AppSessionConfig {
   portalOrgHost: string;
   /** The portal for a host with no zone (localhost, a bare host): a plain host name. */
   fallbackPortalHost: string;
+  /**
+   * The cockpit's API (the deploy injects VITE_COCKPIT_API_URL): where the page asks which door
+   * its host serves (doors.ts). An https URL with no user info, or "" (local dev only: then only
+   * a `<tenant>.<app>.localhost` host names a tenant).
+   */
+  cockpitApiUrl: string;
 }
 
 export type AppSessionSettings = Pick<AppSessionConfig, "fallbackPortalHost"> &
@@ -60,6 +64,31 @@ function checkedPortalOrgHost(
   return host;
 }
 
+/** The cockpit API URL, or "" when none: https, no user info, no query or fragment; else it throws. */
+function checkedCockpitApiUrl(value: unknown): string {
+  const raw = text(value);
+  if (!raw) return "";
+  let url: URL | null = null;
+  try {
+    url = new URL(raw);
+  } catch {
+    url = null;
+  }
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      `configureAppSession: cockpitApiUrl must be an https URL, got ${JSON.stringify(value)}`,
+    );
+  }
+  return raw.replace(/\/+$/, "");
+}
+
 /** Set the settings. Call it once, before the app renders; a later call replaces them. */
 export function configureAppSession(settings: AppSessionSettings): void {
   const fallbackPortalHost = text(settings.fallbackPortalHost).toLowerCase();
@@ -72,12 +101,12 @@ export function configureAppSession(settings: AppSessionSettings): void {
   }
   current = Object.freeze({
     apiUrl: text(settings.apiUrl),
-    defaultTenant: text(settings.defaultTenant),
     portalOrgHost: checkedPortalOrgHost(
       settings.portalOrgHost,
       fallbackPortalHost,
     ),
     fallbackPortalHost,
+    cockpitApiUrl: checkedCockpitApiUrl(settings.cockpitApiUrl),
   });
 }
 

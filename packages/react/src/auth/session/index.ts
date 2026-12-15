@@ -11,18 +11,16 @@ export {
   type AppSessionSettings,
 } from "./config";
 
-// The platform host rules: the tenant a host names, and the same-origin API base.
+// The door this page serves (the cockpit's resolver), its tenant, and the same-origin API base.
 export {
-  appHostFromApiUrl,
-  bareAppHost,
-  classifyHost,
-  configuredAppHost,
-  currentDefaultTenantDoorUrl,
-  currentTenantSlug,
-  defaultTenantDoorUrl,
-  tenantFromHost,
-  type HostKind,
-} from "./tenant-host";
+  currentDoor,
+  currentDoorState,
+  doorRedirectUrl,
+  loadDoor,
+  type Door,
+  type DoorState,
+} from "./doors";
+export { currentTenantSlug } from "./tenant-host";
 export { appApiBase, resolveApiBase } from "./api-base";
 
 // Boot, sign-in, refresh, sign-out (no React).

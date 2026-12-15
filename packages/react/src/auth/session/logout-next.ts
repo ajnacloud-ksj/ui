@@ -19,10 +19,7 @@ function unwrap(body: unknown): unknown {
 }
 
 /** The `next` to go to after a logout, or null when there is none or it is not the org portal. */
-export function logoutNextUrl(
-  body: unknown,
-  hostname: string = window.location.hostname,
-): string | null {
+export function logoutNextUrl(body: unknown): string | null {
   const data = unwrap(body);
   if (!data || typeof data !== "object") return null;
   const next = (data as { next?: unknown }).next;
@@ -37,7 +34,7 @@ export function logoutNextUrl(
   if (url.protocol !== "https:" || url.username || url.password) return null;
   let portal: URL;
   try {
-    portal = new URL(resolvePortalUrl(hostname));
+    portal = new URL(resolvePortalUrl());
   } catch {
     return null;
   }

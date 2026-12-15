@@ -45,8 +45,41 @@ describe("configureAppSession portalOrgHost", () => {
       ...BASE,
       portalOrgHost: "https://acme.example.test/",
     });
-    expect(resolvePortalUrl("app.example.test")).toBe(
-      "https://acme.example.test",
-    );
+    expect(resolvePortalUrl()).toBe("https://acme.example.test");
+  });
+});
+
+describe("configureAppSession cockpitApiUrl", () => {
+  it.each([
+    [
+      "https://cockpit-api.platform.example.test",
+      "https://cockpit-api.platform.example.test",
+    ],
+    [
+      "https://cockpit-api.platform.example.test/",
+      "https://cockpit-api.platform.example.test",
+    ],
+    [
+      "https://cockpit.platform.example.test/api/v1",
+      "https://cockpit.platform.example.test/api/v1",
+    ],
+    ["", ""],
+    [undefined, ""],
+  ])("accepts %j as %j", (value, stored) => {
+    configureAppSession({ ...BASE, cockpitApiUrl: value });
+    expect(sessionConfig().cockpitApiUrl).toBe(stored);
+  });
+
+  it.each([
+    "http://cockpit-api.platform.example.test",
+    "cockpit-api.platform.example.test",
+    "https://user:pw@cockpit-api.platform.example.test",
+    "https://cockpit-api.platform.example.test/?x=1",
+    "https://cockpit-api.platform.example.test/#x",
+    "javascript:alert(1)",
+  ])("refuses %j", (value) => {
+    expect(() =>
+      configureAppSession({ ...BASE, cockpitApiUrl: value }),
+    ).toThrow(/cockpitApiUrl must be an https URL/);
   });
 });

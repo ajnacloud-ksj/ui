@@ -14,6 +14,16 @@ import {
 
 const APP = "https://myapp.example.test";
 const DOOR = "https://acme.myapp.example.test";
+const CUSTOM = "https://app.customer.example";
+const COCKPIT = "https://cockpit-api.example.test";
+const DOORS = `${COCKPIT}/v1/public/doors?host=`;
+const doorOf = (org: string, address: string) => ({
+  org,
+  app: "myapp",
+  env: "dev",
+  address,
+  portal_address: `https://${org}.example.test`,
+});
 const ME = `${DOOR}/api/v1/auth/me`;
 const REFRESH = `${DOOR}/api/v1/auth/oidc/refresh`;
 const LOGOUT = `${DOOR}/api/v1/auth/logout`;
@@ -32,6 +42,8 @@ let assigned: string[];
 let cookie: string;
 let fetchMock: ReturnType<typeof vi.fn>;
 let replies: Record<string, () => Response | Promise<Response>>;
+let doorAnswers: Record<string, () => Response | Promise<Response>>;
+let replaced: string[];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -52,6 +64,7 @@ function stubPage(origin: string, path = "/items", search = "") {
       search: url.search,
       href: url.toString(),
       assign: (u: string) => void assigned.push(u),
+      replace: (u: string) => void replaced.push(u),
     },
   });
 }
@@ -60,6 +73,7 @@ beforeEach(() => {
   store = new Map();
   session = new Map();
   assigned = [];
+  replaced = [];
   cookie = "__Host-ajna_csrf=csrf-1";
   const mapStorage = (m: Map<string, string>) => ({
     getItem: (k: string) => m.get(k) ?? null,
@@ -79,7 +93,17 @@ beforeEach(() => {
     [REFRESH]: () => json({ token_type: "cookie" }),
     [LOGOUT]: () => json({ success: true }),
   };
+  doorAnswers = {
+    [new URL(DOOR).hostname]: () => json(doorOf("acme", DOOR)),
+    [new URL(CUSTOM).hostname]: () => json(doorOf("ajna", CUSTOM)),
+    [new URL(APP).hostname]: () => json({ code: "no_door" }, 404),
+  };
   fetchMock = vi.fn(async (url: string) => {
+    if (url.startsWith(DOORS)) {
+      const answer = doorAnswers[decodeURIComponent(url.slice(DOORS.length))];
+      if (!answer) throw new Error(`unexpected doors question ${url}`);
+      return answer();
+    }
     const reply = replies[url];
     if (!reply) throw new Error(`unexpected fetch ${url}`);
     return reply();
@@ -87,7 +111,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   stubSessionEnv("VITE_API_URL", `${APP}/api/v1`);
   stubSessionEnv("VITE_PORTAL_ORG_HOST", "");
-  stubSessionEnv("VITE_DEFAULT_TENANT", "");
+  stubSessionEnv("VITE_COCKPIT_API_URL", COCKPIT);
 });
 
 afterEach(() => {
@@ -96,12 +120,19 @@ afterEach(() => {
   resetSessionEnv();
 });
 
+/**
+ * A fresh page: the door is asked for the page's host first (as bootSession does), then the
+ * fetch record is cleared, so each test sees only its own calls.
+ */
 async function load() {
   vi.resetModules();
   await configureFreshSession();
   const bff = await import("./bff-signin");
   const sessionStore = await import("./session-store");
-  return { bff, sessionStore };
+  const doors = await import("./doors");
+  await doors.loadDoor();
+  fetchMock.mockClear();
+  return { bff, sessionStore, doors };
 }
 
 const calledUrls = () => fetchMock.mock.calls.map((c) => c[0] as string);
@@ -178,7 +209,11 @@ describe("the start URL", () => {
   });
 
   it("is null for a cross-origin API, and the start throws instead of a token exchange", async () => {
-    stubSessionEnv("VITE_API_URL", "http://localhost:8002/v1");
+    // Local dev only: a door the resolver answered is served by the app, so its /api is
+    // same-origin. Vite on :5173 with the backend on :8002 is the cross-origin case.
+    stubSessionEnv("VITE_COCKPIT_API_URL", "");
+    stubPage("http://acme.myapp.localhost:5173");
+    stubSessionEnv("VITE_API_URL", "http://acme.myapp.localhost:8002/v1");
     const { bff } = await load();
     expect(bff.bffStartUrl()).toBeNull();
     expect(() => bff.beginBffLogin()).toThrow(/own address/);
@@ -337,7 +372,8 @@ describe("bootSession", () => {
     const { bff } = await load();
     await bff.bootSession();
     expect([...store.keys()]).toEqual(["theme"]);
-    expect([...session.keys()]).toEqual([]);
+    // Only the kept door answer stays: public routing data, not a token (doors.ts).
+    expect([...session.keys()]).toEqual(["ajna_door"]);
   });
 
   it("restarts the idle clock only when this tab is back from its own sign-in", async () => {
@@ -422,18 +458,23 @@ describe("signInDecision (the route guard, nobody signed in)", () => {
     });
   });
 
-  it("on the bare app host goes to the dev default tenant's door when one is set", async () => {
-    stubPage(APP, "/items");
-    stubSessionEnv("VITE_DEFAULT_TENANT", "acme");
+  it("says sign-in is not available, with a reload, when the resolver did not answer", async () => {
+    doorAnswers[new URL(DOOR).hostname] = () =>
+      json({ code: "unavailable" }, 503);
     const { bff } = await load();
-    expect(bff.signInDecision(false)).toEqual({
-      kind: "door",
-      url: `${DOOR}/items`,
+    expect(await bff.bootSession()).toBe("skipped");
+    expect(calledUrls()).toEqual([]); // no /auth/me without a door
+    expect(bff.signInDecision(false)).toMatchObject({
+      kind: "stopped",
+      retry: "reload",
+      message: expect.stringMatching(/not available right now/),
     });
   });
 
   it("is unavailable for a cross-origin API", async () => {
-    stubSessionEnv("VITE_API_URL", "http://localhost:8002/v1");
+    stubSessionEnv("VITE_COCKPIT_API_URL", "");
+    stubPage("http://acme.myapp.localhost:5173");
+    stubSessionEnv("VITE_API_URL", "http://acme.myapp.localhost:8002/v1");
     const { bff } = await load();
     expect(bff.signInDecision(false)).toMatchObject({ kind: "unavailable" });
   });
@@ -544,5 +585,52 @@ describe("signOutBffSession", () => {
     );
     expect(sessionStore.sessionUser()).toBeNull();
     expect(bff.signedOutRecently()).toBe(true);
+  });
+});
+
+describe("a custom host the resolver answered (custom-domain design T2, §8)", () => {
+  it("starts the sign-in on the page's own /api (no NO_SAME_ORIGIN) and names the org", async () => {
+    stubPage(CUSTOM, "/chat");
+    stubSessionEnv("VITE_API_URL", `${APP}/api/v1`); // the build's injected app host
+    replies[`${CUSTOM}/api/v1/auth/me`] = () =>
+      json({ ...USER, tenant_id: "ajna" });
+    const { bff } = await load();
+    expect(bff.isBareAppHost()).toBe(false);
+    expect(bff.signInUnavailableReason()).toBe("");
+    expect(bff.bffStartUrl()).toBe(
+      `${CUSTOM}/api/v1/auth/oidc/start?return=%2Fchat`,
+    );
+    expect(await bff.bootSession()).toBe("signed_in");
+    expect(calledUrls()).toEqual([`${CUSTOM}/api/v1/auth/me`]);
+    expect(headersOf(0)).toMatchObject({ "X-Tenant-ID": "ajna" });
+  });
+
+  it("a page on another address of the door goes to the chosen one before any sign-in", async () => {
+    const old = "https://acme.myapp.platform.test";
+    doorAnswers[new URL(old).hostname] = () => json(doorOf("acme", DOOR));
+    stubPage(old, "/orders", "?tab=open");
+    const { bff } = await load();
+    expect(await bff.bootSession()).toBe("skipped");
+    expect(replaced).toEqual([`${DOOR}/orders?tab=open`]);
+    expect(calledUrls()).toEqual([]); // no /auth/me on the old address
+    expect(bff.signInDecision(false)).toEqual({
+      kind: "door",
+      url: `${DOOR}/orders?tab=open`,
+    });
+  });
+
+  it("the chosen address itself does not move", async () => {
+    const { bff } = await load();
+    expect(await bff.bootSession()).toBe("signed_in");
+    expect(replaced).toEqual([]);
+  });
+
+  it("bootSession asks the door itself when the page did not load it yet", async () => {
+    vi.resetModules();
+    await configureFreshSession();
+    const bff = await import("./bff-signin");
+    expect(await bff.bootSession()).toBe("signed_in");
+    expect(calledUrls()[0]).toBe(`${DOORS}${new URL(DOOR).hostname}`);
+    expect(calledUrls()[1]).toBe(ME);
   });
 });

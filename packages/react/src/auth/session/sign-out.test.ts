@@ -62,6 +62,17 @@ afterEach(() => {
 async function load(signedIn: boolean) {
   vi.resetModules();
   await configureFreshSession();
+  // This page is the door acme of myapp: its org portal is acme.example.test (the resolver's).
+  (await import("./doors")).setDoorStateForTests({
+    kind: "door",
+    door: {
+      org: "acme",
+      app: "myapp",
+      env: "dev",
+      address: `https://${HOST}`,
+      portalAddress: "https://acme.example.test",
+    },
+  });
   const store = await import("./session-store");
   const signOut = await import("./sign-out");
   if (signedIn) store.setSessionUser(USER);

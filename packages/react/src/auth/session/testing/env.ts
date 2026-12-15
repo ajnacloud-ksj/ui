@@ -11,8 +11,8 @@ type ConfigModule = typeof staticConfig;
 const KEYS = {
   VITE_API_URL: "apiUrl",
   VITE_API_BASE: "apiUrl",
-  VITE_DEFAULT_TENANT: "defaultTenant",
   VITE_PORTAL_ORG_HOST: "portalOrgHost",
+  VITE_COCKPIT_API_URL: "cockpitApiUrl",
 } as const;
 
 export const TEST_FALLBACK_PORTAL_HOST = "portal.example.test";
