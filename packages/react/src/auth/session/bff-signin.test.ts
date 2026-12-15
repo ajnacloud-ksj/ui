@@ -14,7 +14,7 @@ import {
 
 const APP = "https://myapp.example.test";
 const DOOR = "https://acme.myapp.example.test";
-const CUSTOM = "https://takshaai-test.triviz.cloud";
+const CUSTOM = "https://app.customer.example";
 const COCKPIT = "https://cockpit-api.example.test";
 const DOORS = `${COCKPIT}/v1/public/doors?host=`;
 const doorOf = (org: string, address: string) => ({
@@ -459,10 +459,11 @@ describe("signInDecision (the route guard, nobody signed in)", () => {
   });
 
   it("says sign-in is not available, with a reload, when the resolver did not answer", async () => {
-    doorAnswers[new URL(DOOR).hostname] = () => json({ code: "unavailable" }, 503);
+    doorAnswers[new URL(DOOR).hostname] = () =>
+      json({ code: "unavailable" }, 503);
     const { bff } = await load();
     expect(await bff.bootSession()).toBe("skipped");
-    expect(calledUrls()).toEqual([]);                   // no /auth/me without a door
+    expect(calledUrls()).toEqual([]); // no /auth/me without a door
     expect(bff.signInDecision(false)).toMatchObject({
       kind: "stopped",
       retry: "reload",
@@ -590,12 +591,15 @@ describe("signOutBffSession", () => {
 describe("a custom host the resolver answered (custom-domain design T2, §8)", () => {
   it("starts the sign-in on the page's own /api (no NO_SAME_ORIGIN) and names the org", async () => {
     stubPage(CUSTOM, "/chat");
-    stubSessionEnv("VITE_API_URL", `${APP}/api/v1`);     // the build's injected app host
-    replies[`${CUSTOM}/api/v1/auth/me`] = () => json({ ...USER, tenant_id: "ajna" });
+    stubSessionEnv("VITE_API_URL", `${APP}/api/v1`); // the build's injected app host
+    replies[`${CUSTOM}/api/v1/auth/me`] = () =>
+      json({ ...USER, tenant_id: "ajna" });
     const { bff } = await load();
     expect(bff.isBareAppHost()).toBe(false);
     expect(bff.signInUnavailableReason()).toBe("");
-    expect(bff.bffStartUrl()).toBe(`${CUSTOM}/api/v1/auth/oidc/start?return=%2Fchat`);
+    expect(bff.bffStartUrl()).toBe(
+      `${CUSTOM}/api/v1/auth/oidc/start?return=%2Fchat`,
+    );
     expect(await bff.bootSession()).toBe("signed_in");
     expect(calledUrls()).toEqual([`${CUSTOM}/api/v1/auth/me`]);
     expect(headersOf(0)).toMatchObject({ "X-Tenant-ID": "ajna" });
@@ -608,8 +612,11 @@ describe("a custom host the resolver answered (custom-domain design T2, §8)", (
     const { bff } = await load();
     expect(await bff.bootSession()).toBe("skipped");
     expect(replaced).toEqual([`${DOOR}/orders?tab=open`]);
-    expect(calledUrls()).toEqual([]);                    // no /auth/me on the old address
-    expect(bff.signInDecision(false)).toEqual({ kind: "door", url: `${DOOR}/orders?tab=open` });
+    expect(calledUrls()).toEqual([]); // no /auth/me on the old address
+    expect(bff.signInDecision(false)).toEqual({
+      kind: "door",
+      url: `${DOOR}/orders?tab=open`,
+    });
   });
 
   it("the chosen address itself does not move", async () => {

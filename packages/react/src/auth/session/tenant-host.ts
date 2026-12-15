@@ -3,8 +3,8 @@
  * lookup.
  *
  * The ONE source is the door the cockpit's resolver answered for the page's host (doors.ts,
- * custom-domain design §4, §9): its `org`. A custom host (`takshaai-test.triviz.cloud`), an app
- * domain (`acme.takshaai.tech`) and a platform door (`acme.takshaai.samagra.cloud`) all name
+ * custom-domain design §4, §9): its `org`. A custom host (`app.customer.example`), an app
+ * domain (`acme.myapp.tech`) and a platform door (`acme.myapp.platform.example.test`) all name
  * their org this way. No answer (the bare app host, an unknown host, an unreachable resolver)
  * means NO tenant: nothing is read from the host's shape, and no tenant is guessed.
  *

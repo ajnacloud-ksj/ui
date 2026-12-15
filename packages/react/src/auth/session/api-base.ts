@@ -29,7 +29,7 @@ import { currentDoor } from "./doors";
  * alone would silently redirect that dev's calls into the vite server and 404 every one.
  *
  * A page on a door the cockpit's resolver answered (doors.ts) is served by that app's
- * distribution, whatever its host (a custom domain such as `takshaai-test.triviz.cloud` is
+ * distribution, whatever its host (a custom domain such as `app.customer.example` is
  * neither the injected host nor under it): its `/api` is same-origin, so the base is the path.
  *
  * Origin only — callers keep their own `/v1` convention on top of the result.

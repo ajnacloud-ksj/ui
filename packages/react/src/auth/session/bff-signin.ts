@@ -332,7 +332,8 @@ export function signInStopReason(
 ): string {
   const fromCallback = authErrorMessage(authErrorCode(search));
   if (fromCallback) return fromCallback;
-  if (currentDoorState().kind === "unavailable") return DOOR_UNAVAILABLE_MESSAGE;
+  if (currentDoorState().kind === "unavailable")
+    return DOOR_UNAVAILABLE_MESSAGE;
   if (bootResult === "account_failed") return ACCOUNT_FAILED_MESSAGE;
   if (bootResult === "unreachable") return UNREACHABLE_MESSAGE;
   if (autoStartCount()[1] >= MAX_AUTO_STARTS) return TOO_MANY_STARTS_MESSAGE;
@@ -493,7 +494,8 @@ export async function bootSession(): Promise<TBootResult> {
       return finishBoot("skipped", null);
     }
   }
-  if (door.kind !== "door" && door.kind !== "local") return finishBoot("skipped", null);
+  if (door.kind !== "door" && door.kind !== "local")
+    return finishBoot("skipped", null);
   let me = await fetchMe();
   // A cold backend (5xx, no answer) gets ONE retry before the page says anything.
   if ("status" in me && isTransient(me.status)) {

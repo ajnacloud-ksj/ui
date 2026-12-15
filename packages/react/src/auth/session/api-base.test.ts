@@ -90,8 +90,8 @@ describe("resolveApiBase", () => {
 });
 
 describe("resolveApiBase on a door the resolver answered (custom-domain design ยง9)", () => {
-  const CUSTOM = "https://takshaai-test.triviz.cloud";
-  const INJECTED = "https://takshaai.samagra.cloud/api/v1";
+  const CUSTOM = "https://app.customer.example";
+  const INJECTED = "https://myapp.platform.example.test/api/v1";
 
   afterEach(async () => {
     (await import("./doors")).resetDoorForTests();
@@ -100,27 +100,33 @@ describe("resolveApiBase on a door the resolver answered (custom-domain design ย
 
   async function withDoor(address: string) {
     const doors = await import("./doors");
-    vi.stubGlobal("window", { location: { hostname: new URL(address).hostname } });
-    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined });
+    vi.stubGlobal("window", {
+      location: { hostname: new URL(address).hostname },
+    });
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => null,
+      setItem: () => undefined,
+    });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            org: "ajna",
-            app: "takshaai",
-            env: "dev",
-            address,
-            portal_address: "https://ajna.samagra.cloud",
-          }),
-          { status: 200 },
-        ),
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              org: "ajna",
+              app: "myapp",
+              env: "dev",
+              address,
+              portal_address: "https://ajna.platform.example.test",
+            }),
+            { status: 200 },
+          ),
       ),
     );
     configureAppSession({
-      fallbackPortalHost: "portal.samagra.cloud",
+      fallbackPortalHost: "portal.platform.example.test",
       apiUrl: INJECTED,
-      cockpitApiUrl: "https://cockpit-api.samagra.cloud",
+      cockpitApiUrl: "https://cockpit-api.platform.example.test",
     });
     await doors.loadDoor();
   }

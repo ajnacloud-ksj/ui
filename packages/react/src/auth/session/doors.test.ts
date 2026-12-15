@@ -7,16 +7,20 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { configureFreshSession, resetSessionEnv, stubSessionEnv } from "./testing/env";
+import {
+  configureFreshSession,
+  resetSessionEnv,
+  stubSessionEnv,
+} from "./testing/env";
 
 const COCKPIT = "https://cockpit-api.example.test";
-const HOST = "takshaai-test.triviz.cloud";
+const HOST = "app.customer.example";
 const ANSWER = {
   org: "ajna",
-  app: "takshaai",
+  app: "myapp",
   env: "dev",
   address: `https://${HOST}`,
-  portal_address: "https://ajna.samagra.cloud",
+  portal_address: "https://ajna.platform.example.test",
 };
 
 let session: Map<string, string>;
@@ -30,7 +34,9 @@ const json = (body: unknown, status = 200) =>
   });
 
 function stubPage(hostname: string) {
-  vi.stubGlobal("window", { location: { hostname, origin: `https://${hostname}` } });
+  vi.stubGlobal("window", {
+    location: { hostname, origin: `https://${hostname}` },
+  });
 }
 
 beforeEach(() => {
@@ -71,27 +77,31 @@ describe("loadDoor", () => {
       kind: "door",
       door: {
         org: "ajna",
-        app: "takshaai",
+        app: "myapp",
         env: "dev",
         address: `https://${HOST}`,
-        portalAddress: "https://ajna.samagra.cloud",
+        portalAddress: "https://ajna.platform.example.test",
       },
     });
     expect(doors.currentDoor()?.org).toBe("ajna");
   });
 
   it("asks with the canonical host: lower case, no trailing dot", async () => {
-    stubPage("TakshaAI-Test.Triviz.Cloud.");
+    stubPage("App.Customer.Example.");
     const doors = await load();
     await doors.loadDoor();
-    expect(fetchMock.mock.calls[0][0]).toBe(`${COCKPIT}/v1/public/doors?host=${HOST}`);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${COCKPIT}/v1/public/doors?host=${HOST}`,
+    );
   });
 
   it("a cockpit URL with a trailing slash or /v1 asks the same route once", async () => {
     stubSessionEnv("VITE_COCKPIT_API_URL", `${COCKPIT}/v1/`);
     const doors = await load();
     await doors.loadDoor();
-    expect(fetchMock.mock.calls[0][0]).toBe(`${COCKPIT}/v1/public/doors?host=${HOST}`);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${COCKPIT}/v1/public/doors?host=${HOST}`,
+    );
   });
 
   it("a 404 is no door: no tenant, and the miss is not kept", async () => {
@@ -121,7 +131,10 @@ describe("loadDoor", () => {
     ["an org that is not a DNS label", { ...ANSWER, org: "Ajna Org" }],
     ["an http address", { ...ANSWER, address: `http://${HOST}` }],
     ["an address with a path", { ...ANSWER, address: `https://${HOST}/x` }],
-    ["a portal address with userinfo", { ...ANSWER, portal_address: "https://u:p@ajna.samagra.cloud" }],
+    [
+      "a portal address with userinfo",
+      { ...ANSWER, portal_address: "https://u:p@ajna.platform.example.test" },
+    ],
     ["not an object", ["ajna"]],
   ])("an answer with %s is refused as unavailable", async (_name, body) => {
     reply = () => json(body);
@@ -146,12 +159,12 @@ describe("loadDoor", () => {
   it("a kept answer for another host is never used", async () => {
     let doors = await load();
     await doors.loadDoor();
-    stubPage("acme.takshaai.samagra.cloud");
+    stubPage("acme.myapp.platform.example.test");
     doors = await load();
     await doors.loadDoor();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][0]).toBe(
-      `${COCKPIT}/v1/public/doors?host=acme.takshaai.samagra.cloud`,
+      `${COCKPIT}/v1/public/doors?host=acme.myapp.platform.example.test`,
     );
   });
 
@@ -189,7 +202,11 @@ describe("the explicit local mode (no cockpit URL)", () => {
   );
 
   it("a host that is not .localhost names no tenant without a cockpit URL", async () => {
-    for (const host of [HOST, "acme.myapp.example.test", "acme.myapp.localhost.evil.test"]) {
+    for (const host of [
+      HOST,
+      "acme.myapp.example.test",
+      "acme.myapp.localhost.evil.test",
+    ]) {
       stubPage(host);
       const doors = await load();
       expect(await doors.loadDoor()).toEqual({ kind: "none" });
@@ -210,10 +227,10 @@ describe("the explicit local mode (no cockpit URL)", () => {
 describe("doorRedirectUrl", () => {
   const door = {
     org: "ajna",
-    app: "takshaai",
+    app: "myapp",
     env: "dev",
     address: `https://${HOST}`,
-    portalAddress: "https://ajna.samagra.cloud",
+    portalAddress: "https://ajna.platform.example.test",
   };
   const here = (hostname: string, pathname = "/items", search = "?x=1") => ({
     hostname,
@@ -223,20 +240,26 @@ describe("doorRedirectUrl", () => {
 
   it("another host goes to the chosen address, same path and query", async () => {
     const doors = await load();
-    expect(doors.doorRedirectUrl(here("ajna.takshaai.samagra.cloud"), door)).toBe(
-      `https://${HOST}/items?x=1`,
-    );
+    expect(
+      doors.doorRedirectUrl(here("ajna.myapp.platform.example.test"), door),
+    ).toBe(`https://${HOST}/items?x=1`);
   });
 
   it("the chosen address itself stays (case and trailing dot ignored)", async () => {
     const doors = await load();
-    expect(doors.doorRedirectUrl(here("TakshaAI-Test.triviz.cloud."), door)).toBeNull();
+    expect(
+      doors.doorRedirectUrl(here("App.Customer.example."), door),
+    ).toBeNull();
   });
 
   it("an /api path never redirects", async () => {
     const doors = await load();
-    expect(doors.doorRedirectUrl(here("ajna.takshaai.samagra.cloud", "/api/v1/auth/me"), door))
-      .toBeNull();
+    expect(
+      doors.doorRedirectUrl(
+        here("ajna.myapp.platform.example.test", "/api/v1/auth/me"),
+        door,
+      ),
+    ).toBeNull();
   });
 });
 
@@ -246,7 +269,9 @@ describe("security review fixes (ui #110)", () => {
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
         }),
     );
     const doors = await load();
@@ -265,10 +290,10 @@ describe("security review fixes (ui #110)", () => {
         at: Date.now(),
         door: {
           org: "ajna",
-          app: "takshaai",
+          app: "myapp",
           env: "dev",
           address: `https://${HOST}`,
-          portalAddress: "https://ajna.samagra.cloud",
+          portalAddress: "https://ajna.platform.example.test",
           injected: "x",
         },
       }),
@@ -280,10 +305,10 @@ describe("security review fixes (ui #110)", () => {
       kind: "door",
       door: {
         org: "ajna",
-        app: "takshaai",
+        app: "myapp",
         env: "dev",
         address: `https://${HOST}`,
-        portalAddress: "https://ajna.samagra.cloud",
+        portalAddress: "https://ajna.platform.example.test",
       },
     });
   });
@@ -299,7 +324,7 @@ describe("security review fixes (ui #110)", () => {
   });
 
   it.each([
-    ["an app that is not a DNS label", { ...ANSWER, app: "Taksha AI" }],
+    ["an app that is not a DNS label", { ...ANSWER, app: "My App" }],
     ["an env that is not a DNS label", { ...ANSWER, env: "dev/../x" }],
   ])("L1: %s is refused", async (_name, body) => {
     reply = () => json(body);
@@ -311,12 +336,16 @@ describe("security review fixes (ui #110)", () => {
     stubPage("[::1]");
     const doors = await load();
     expect(doors.canonicalHost("[::1]")).toBe("[::1]");
-    expect(doors.canonicalHost("Acme.Example.Test:8443")).toBe("acme.example.test");
+    expect(doors.canonicalHost("Acme.Example.Test:8443")).toBe(
+      "acme.example.test",
+    );
   });
 
   it("L4: no cockpit URL outside .localhost says so once, naming VITE_COCKPIT_API_URL", async () => {
     stubSessionEnv("VITE_COCKPIT_API_URL", "");
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
     const doors = await load();
     expect(await doors.loadDoor()).toEqual({ kind: "none" });
     await doors.loadDoor();
@@ -328,7 +357,9 @@ describe("security review fixes (ui #110)", () => {
   it("L4: local dev on .localhost without a cockpit URL logs nothing", async () => {
     stubSessionEnv("VITE_COCKPIT_API_URL", "");
     stubPage("acme.myapp.localhost");
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
     const doors = await load();
     await doors.loadDoor();
     expect(error).not.toHaveBeenCalled();

@@ -84,7 +84,16 @@ async function load(baseURL = "/api/v1"): Promise<AxiosInstance> {
   vi.resetModules();
   await configureFreshSession();
   // This page is the door acme of myapp, as the cockpit's resolver answers it at boot.
-  (await import("./doors")).setDoorStateForTests({ kind: "door", door: { org: "acme", app: "myapp", env: "dev", address: DOOR, portalAddress: "https://acme.example.test" } });
+  (await import("./doors")).setDoorStateForTests({
+    kind: "door",
+    door: {
+      org: "acme",
+      app: "myapp",
+      env: "dev",
+      address: DOOR,
+      portalAddress: "https://acme.example.test",
+    },
+  });
   const { installSessionInterceptors } = await import("./api-interceptor");
   const instance = axios.create({ baseURL });
   installSessionInterceptors(instance);

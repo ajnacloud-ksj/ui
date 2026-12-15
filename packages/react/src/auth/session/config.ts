@@ -74,7 +74,14 @@ function checkedCockpitApiUrl(value: unknown): string {
   } catch {
     url = null;
   }
-  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
     throw new Error(
       `configureAppSession: cockpitApiUrl must be an https URL, got ${JSON.stringify(value)}`,
     );

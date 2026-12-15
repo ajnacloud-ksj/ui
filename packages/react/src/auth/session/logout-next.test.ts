@@ -22,20 +22,24 @@ afterEach(() => {
 /** The page's door, as boot loads it: its portal is the org portal `acme.example.test`. */
 async function onDoor(): Promise<void> {
   vi.stubGlobal("window", { location: { hostname: DOOR_HOST } });
-  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined });
+  vi.stubGlobal("sessionStorage", {
+    getItem: () => null,
+    setItem: () => undefined,
+  });
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          org: "acme",
-          app: "myapp",
-          env: "dev",
-          address: `https://${DOOR_HOST}`,
-          portal_address: "https://acme.example.test",
-        }),
-        { status: 200 },
-      ),
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            org: "acme",
+            app: "myapp",
+            env: "dev",
+            address: `https://${DOOR_HOST}`,
+            portal_address: "https://acme.example.test",
+          }),
+          { status: 200 },
+        ),
     ),
   );
   stubSessionEnv("VITE_COCKPIT_API_URL", "https://cockpit-api.example.test");
@@ -51,8 +55,7 @@ describe("logoutNextUrl", () => {
   it("reads next inside the {success, data} envelope", async () => {
     await onDoor();
     expect(
-      logoutNextUrl(
-        { success: true, data: { ok: true, next: NEXT } }),
+      logoutNextUrl({ success: true, data: { ok: true, next: NEXT } }),
     ).toBe(NEXT);
   });
 

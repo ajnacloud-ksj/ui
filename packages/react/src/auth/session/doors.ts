@@ -4,7 +4,7 @@
  * The ONE source is the cockpit's resolver (custom-domain design §4, §9; cockpit
  * src/handlers/doors_public.py): `GET {cockpit}/v1/public/doors?host=<host>`. It answers a door
  * for every address that serves one: the platform default `<org>.<app>.<zone>`, an app domain
- * `<org>.<app domain>`, an exact name bound to one org (`takshaai-test.triviz.cloud`), and later
+ * `<org>.<app domain>`, an exact name bound to one org (`app.customer.example`), and later
  * an org domain. The tenant (`X-Tenant-ID`), the same-origin API base, the portal address and
  * the redirect to the chosen address all come from this answer. Nothing reads the host's shape.
  *
@@ -84,7 +84,9 @@ function originOnly(value: unknown): string | null {
     !value.endsWith("/");
   // A door is a DNS name: never an IP literal or a single label.
   const named =
-    url.hostname.includes(".") && !IPV4.test(url.hostname) && !url.hostname.startsWith("[");
+    url.hostname.includes(".") &&
+    !IPV4.test(url.hostname) &&
+    !url.hostname.startsWith("[");
   return plain && named ? `https://${url.hostname}` : null;
 }
 
@@ -94,13 +96,19 @@ export function parseDoor(body: unknown): Door | null {
   const record = body as Record<string, unknown>;
   const keys = Object.keys(record).sort();
   if (keys.join(",") !== [...FIELDS].sort().join(",")) return null;
-  if (FIELDS.some((f) => typeof record[f] !== "string" || !record[f])) return null;
+  if (FIELDS.some((f) => typeof record[f] !== "string" || !record[f]))
+    return null;
   const org = record.org as string;
   const address = originOnly(record.address);
   const portalAddress = originOnly(record.portal_address);
   const app = record.app as string;
   const env = record.env as string;
-  if (![org, app, env].every((v) => DNS_LABEL.test(v)) || !address || !portalAddress) return null;
+  if (
+    ![org, app, env].every((v) => DNS_LABEL.test(v)) ||
+    !address ||
+    !portalAddress
+  )
+    return null;
   return {
     org,
     app,
@@ -127,7 +135,11 @@ function readKept(host: string, now: number): Door | null {
   try {
     const raw = sessionStorage.getItem(DOOR_CACHE_KEY);
     if (!raw) return null;
-    const kept = JSON.parse(raw) as { host?: unknown; at?: unknown; door?: unknown };
+    const kept = JSON.parse(raw) as {
+      host?: unknown;
+      at?: unknown;
+      door?: unknown;
+    };
     if (kept.host !== host || typeof kept.at !== "number") return null;
     if (now - kept.at > DOOR_CACHE_MS || now < kept.at) return null;
     const door = kept.door as Partial<Door> | undefined;
@@ -147,7 +159,10 @@ function readKept(host: string, now: number): Door | null {
 
 function keep(host: string, door: Door, now: number): void {
   try {
-    sessionStorage.setItem(DOOR_CACHE_KEY, JSON.stringify({ host, at: now, door }));
+    sessionStorage.setItem(
+      DOOR_CACHE_KEY,
+      JSON.stringify({ host, at: now, door }),
+    );
   } catch {
     // A full or blocked storage only costs one more question next time.
   }
@@ -191,7 +206,11 @@ export async function loadDoor(): Promise<DoorState> {
   const cockpit = sessionConfig().cockpitApiUrl;
   if (!cockpit) {
     state = localState(host);
-    if (state.kind === "none" && !host.endsWith(LOCAL_SUFFIX) && !missingCockpitLogged) {
+    if (
+      state.kind === "none" &&
+      !host.endsWith(LOCAL_SUFFIX) &&
+      !missingCockpitLogged
+    ) {
       missingCockpitLogged = true;
       console.error(
         "ajna session: no cockpit URL (configureAppSession cockpitApiUrl, from " +
@@ -239,7 +258,8 @@ interface PageWhere {
  * `/api` never moves: server clients and a sign-in already under way keep working.
  */
 export function doorRedirectUrl(here: PageWhere, door: Door): string | null {
-  if (here.pathname === "/api" || here.pathname.startsWith("/api/")) return null;
+  if (here.pathname === "/api" || here.pathname.startsWith("/api/"))
+    return null;
   const chosen = new URL(door.address).hostname;
   if (canonicalHost(here.hostname) === chosen) return null;
   return `${door.address}${here.pathname}${here.search}`;
