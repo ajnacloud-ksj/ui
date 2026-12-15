@@ -239,3 +239,99 @@ describe("doorRedirectUrl", () => {
       .toBeNull();
   });
 });
+
+describe("security review fixes (ui #110)", () => {
+  it("M1: a resolver that does not answer in 5 s is unavailable (the page never hangs)", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    const doors = await load();
+    const pending = doors.loadDoor();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await pending).toEqual({ kind: "unavailable" });
+  });
+
+  it("M2: a kept answer is used only as parseDoor rebuilds it (no stored extra field)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+    session.set(
+      "ajna_door",
+      JSON.stringify({
+        host: HOST,
+        at: Date.now(),
+        door: {
+          org: "ajna",
+          app: "takshaai",
+          env: "dev",
+          address: `https://${HOST}`,
+          portalAddress: "https://ajna.samagra.cloud",
+          injected: "x",
+        },
+      }),
+    );
+    const doors = await load();
+    const state = await doors.loadDoor();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state).toEqual({
+      kind: "door",
+      door: {
+        org: "ajna",
+        app: "takshaai",
+        env: "dev",
+        address: `https://${HOST}`,
+        portalAddress: "https://ajna.samagra.cloud",
+      },
+    });
+  });
+
+  it.each([
+    ["an IPv4 address", "https://10.0.0.1"],
+    ["an IPv6 address", "https://[::1]"],
+    ["a single-label host", "https://intranet"],
+  ])("L2: %s as an address is refused", async (_name, address) => {
+    reply = () => json({ ...ANSWER, address });
+    const doors = await load();
+    expect(await doors.loadDoor()).toEqual({ kind: "unavailable" });
+  });
+
+  it.each([
+    ["an app that is not a DNS label", { ...ANSWER, app: "Taksha AI" }],
+    ["an env that is not a DNS label", { ...ANSWER, env: "dev/../x" }],
+  ])("L1: %s is refused", async (_name, body) => {
+    reply = () => json(body);
+    const doors = await load();
+    expect(await doors.loadDoor()).toEqual({ kind: "unavailable" });
+  });
+
+  it("L3: an IPv6 page host keeps its brackets and asks for it whole", async () => {
+    stubPage("[::1]");
+    const doors = await load();
+    expect(doors.canonicalHost("[::1]")).toBe("[::1]");
+    expect(doors.canonicalHost("Acme.Example.Test:8443")).toBe("acme.example.test");
+  });
+
+  it("L4: no cockpit URL outside .localhost says so once, naming VITE_COCKPIT_API_URL", async () => {
+    stubSessionEnv("VITE_COCKPIT_API_URL", "");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const doors = await load();
+    expect(await doors.loadDoor()).toEqual({ kind: "none" });
+    await doors.loadDoor();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toMatch(/VITE_COCKPIT_API_URL/);
+    error.mockRestore();
+  });
+
+  it("L4: local dev on .localhost without a cockpit URL logs nothing", async () => {
+    stubSessionEnv("VITE_COCKPIT_API_URL", "");
+    stubPage("acme.myapp.localhost");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const doors = await load();
+    await doors.loadDoor();
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

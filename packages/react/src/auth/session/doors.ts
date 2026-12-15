@@ -43,16 +43,25 @@ export const DOORS_PATH = "/v1/public/doors";
 /** sessionStorage: `{host, at, door}` of the last 200. */
 export const DOOR_CACHE_KEY = "ajna_door";
 export const DOOR_CACHE_MS = 60 * 1000;
+/** A resolver that does not answer in this time is unavailable: the page never hangs. */
+export const DOOR_TIMEOUT_MS = 5 * 1000;
 
 const FIELDS = ["org", "app", "env", "address", "portal_address"] as const;
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const LOCAL_SUFFIX = ".localhost";
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 let state: DoorState = { kind: "unloaded" };
+let missingCockpitLogged = false;
 
 /** The host as the resolver compares it: lower case, no port, no trailing dot. */
 export function canonicalHost(hostname: string): string {
-  return hostname.trim().toLowerCase().split(":")[0].replace(/\.$/, "");
+  const host = hostname.trim().toLowerCase();
+  // An IPv6 literal keeps its brackets (its colons are not a port).
+  const bare = host.startsWith("[")
+    ? host.slice(0, host.indexOf("]") + 1 || host.length)
+    : host.split(":")[0];
+  return bare.replace(/\.$/, "");
 }
 
 /** `https://<host>` exactly (no path, query, fragment, port or user info), or null. */
@@ -73,7 +82,10 @@ function originOnly(value: unknown): string | null {
     !url.search &&
     !url.hash &&
     !value.endsWith("/");
-  return plain ? `https://${url.hostname}` : null;
+  // A door is a DNS name: never an IP literal or a single label.
+  const named =
+    url.hostname.includes(".") && !IPV4.test(url.hostname) && !url.hostname.startsWith("[");
+  return plain && named ? `https://${url.hostname}` : null;
 }
 
 /** The resolver's 200 body as a Door, or null when it is not exactly the agreed shape. */
@@ -86,11 +98,13 @@ export function parseDoor(body: unknown): Door | null {
   const org = record.org as string;
   const address = originOnly(record.address);
   const portalAddress = originOnly(record.portal_address);
-  if (!DNS_LABEL.test(org) || !address || !portalAddress) return null;
+  const app = record.app as string;
+  const env = record.env as string;
+  if (![org, app, env].every((v) => DNS_LABEL.test(v)) || !address || !portalAddress) return null;
   return {
     org,
-    app: record.app as string,
-    env: record.env as string,
+    app,
+    env,
     address,
     portalAddress,
   };
@@ -116,17 +130,16 @@ function readKept(host: string, now: number): Door | null {
     const kept = JSON.parse(raw) as { host?: unknown; at?: unknown; door?: unknown };
     if (kept.host !== host || typeof kept.at !== "number") return null;
     if (now - kept.at > DOOR_CACHE_MS || now < kept.at) return null;
-    const door = kept.door as Door | undefined;
-    return door &&
-      parseDoor({
-        org: door.org,
-        app: door.app,
-        env: door.env,
-        address: door.address,
-        portal_address: door.portalAddress,
-      })
-      ? door
-      : null;
+    const door = kept.door as Partial<Door> | undefined;
+    if (!door || typeof door !== "object") return null;
+    // Only what parseDoor rebuilds is used: never a stored field it does not know.
+    return parseDoor({
+      org: door.org,
+      app: door.app,
+      env: door.env,
+      address: door.address,
+      portal_address: door.portalAddress,
+    });
   } catch {
     return null;
   }
@@ -141,16 +154,25 @@ function keep(host: string, door: Door, now: number): void {
 }
 
 async function ask(cockpit: string, host: string): Promise<DoorState> {
-  let res: Response;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), DOOR_TIMEOUT_MS);
   try {
-    res = await fetch(doorsUrl(cockpit, host), {
-      method: "GET",
-      credentials: "omit",
-      headers: { Accept: "application/json" },
-    });
+    return await answerOf(
+      await fetch(doorsUrl(cockpit, host), {
+        method: "GET",
+        credentials: "omit",
+        headers: { Accept: "application/json" },
+        signal: abort.signal,
+      }),
+    );
   } catch {
-    return { kind: "unavailable" };
+    return { kind: "unavailable" }; // no answer, or no answer in DOOR_TIMEOUT_MS
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function answerOf(res: Response): Promise<DoorState> {
   if (res.status === 404) return { kind: "none" };
   if (res.status !== 200) return { kind: "unavailable" };
   let body: unknown;
@@ -169,6 +191,13 @@ export async function loadDoor(): Promise<DoorState> {
   const cockpit = sessionConfig().cockpitApiUrl;
   if (!cockpit) {
     state = localState(host);
+    if (state.kind === "none" && !host.endsWith(LOCAL_SUFFIX) && !missingCockpitLogged) {
+      missingCockpitLogged = true;
+      console.error(
+        "ajna session: no cockpit URL (configureAppSession cockpitApiUrl, from " +
+          "VITE_COCKPIT_API_URL), so this page names no organisation and cannot sign in",
+      );
+    }
     return state;
   }
   const now = Date.now();
