@@ -1,4 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Badge } from "@/components/badge";
 import { Banner } from "@/components/banner";
@@ -9,6 +17,7 @@ import { Input } from "@/components/input";
 import {
   DNS_NOTE,
   domainsErrorMessage,
+  domainsErrorReference,
   domainState,
   ENDED,
   MOVING,
@@ -65,7 +74,11 @@ function RowView({ row }: { row: DomainRow }) {
   const state = domainState(row);
   return (
     <div className="space-y-3" data-testid="custom-domain-row">
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className="flex flex-wrap items-center gap-2"
+        aria-live="polite"
+        data-testid="custom-domain-state"
+      >
         <strong data-testid="custom-domain-name">
           {row.domain_unicode || row.domain}
         </strong>
@@ -76,6 +89,15 @@ function RowView({ row }: { row: DomainRow }) {
       <p className="text-sm" data-testid="custom-domain-sentence">
         {state.sentence}
       </p>
+      {state.reference && (
+        <p
+          className="text-muted-foreground text-xs"
+          data-testid="custom-domain-reference"
+          data-code={state.reference}
+        >
+          Reference: <code>{state.reference}</code>
+        </p>
+      )}
       {row.records.length > 0 && row.status !== "active" && (
         <Banner
           variant="warning"
@@ -107,7 +129,22 @@ export function CustomDomainCard({
 }: CustomDomainCardProps) {
   const fieldId = useId();
   const [rows, setRows] = useState<DomainRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    reference: string;
+  } | null>(null);
+  // The api is held in a ref: a host may build it inline (`api={domainsApi({...})}`), a new object
+  // on every render, and keying the reads on it would read again on every render, forever. The
+  // card reads on mount and while a row moves; a host that changes org remounts it (key).
+  const apiRef = useRef(api);
+  useLayoutEffect(() => {
+    apiRef.current = api;
+  });
+  const fail = (e: unknown) =>
+    setError({
+      message: domainsErrorMessage(e),
+      reference: domainsErrorReference(e),
+    });
   const [name, setName] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -115,18 +152,19 @@ export function CustomDomainCard({
   // the card is gone (the person picker's pattern).
   const fetchRows = useCallback(() => {
     let live = true;
-    api.list().then(
+    apiRef.current.list().then(
       (found) => {
         if (!live) return;
         setRows(found);
         setError(null);
       },
-      (e: unknown) => live && setError(domainsErrorMessage(e)),
+      (e: unknown) => live && fail(e),
     );
     return () => {
       live = false;
     };
-  }, [api]);
+    // reads apiRef: never keyed on api (see above)
+  }, []);
   useEffect(fetchRows, [fetchRows]);
 
   const { live, ended } = current(rows ?? []);
@@ -148,7 +186,7 @@ export function CustomDomainCard({
     event.preventDefault();
     if (!name.trim()) return;
     setSending(true);
-    api
+    apiRef.current
       .request(name)
       .then(
         (row) => {
@@ -156,7 +194,7 @@ export function CustomDomainCard({
           setName("");
           setError(null);
         },
-        (e: unknown) => setError(domainsErrorMessage(e)),
+        (e: unknown) => fail(e),
       )
       .finally(() => setSending(false));
   };
@@ -177,8 +215,12 @@ export function CustomDomainCard({
       {error && (
         <Banner
           variant="destructive"
-          title={error}
+          title={error.message}
+          description={
+            error.reference ? `Reference: ${error.reference}` : undefined
+          }
           data-testid="custom-domain-error"
+          data-code={error.reference || undefined}
         />
       )}
       {rows === null && !error && <p className="text-sm">Loading…</p>}

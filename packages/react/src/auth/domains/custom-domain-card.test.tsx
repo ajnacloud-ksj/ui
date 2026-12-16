@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CustomDomainCard } from "./custom-domain-card";
@@ -122,7 +123,9 @@ describe("CustomDomainCard", () => {
     ).toContain("Needs attention");
     const sentence = screen.getByTestId("custom-domain-sentence");
     expect(sentence.textContent).toMatch(/DNS only/);
-    expect(sentence.textContent).toMatch(/validation_timed_out/);
+    expect(sentence.textContent).not.toMatch(/validation_timed_out/);
+    const reference = screen.getByTestId("custom-domain-reference");
+    expect(reference.getAttribute("data-code")).toBe("validation_timed_out");
   });
 
   it("offers the form again after a refused name, and shows that it was refused", async () => {
@@ -177,5 +180,66 @@ describe("CustomDomainCard", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(list.mock.calls.length).toBe(calls);
+  });
+
+  it("reads once when the host builds the api inline on every render", async () => {
+    const list = vi.fn(async () => [] as DomainRow[]);
+    function Host() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <button onClick={() => setN(n + 1)}>render again</button>
+          <CustomDomainCard api={{ list, request: vi.fn() }} canRequest />
+        </>
+      );
+    }
+    render(<Host />);
+    await screen.findByTestId("custom-domain-input");
+    await userEvent.click(screen.getByText("render again"));
+    await userEvent.click(screen.getByText("render again"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops reading when the card is gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const list = vi.fn(async () => [
+      row({ status: "waiting_dns", records: RECORDS }),
+    ]);
+    const { unmount } = render(
+      <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
+    );
+    await screen.findByTestId("custom-domain-status");
+    unmount();
+    const calls = list.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(list.mock.calls.length).toBe(calls);
+  });
+
+  it("keeps a refusal's code out of the sentence, on a reference line", async () => {
+    const a = api([], {
+      request: vi.fn(async () => {
+        throw new DomainsError("domain_not_available", 409);
+      }),
+    });
+    render(<CustomDomainCard api={a} canRequest />);
+    await userEvent.type(
+      await screen.findByTestId("custom-domain-input"),
+      "taken.example.com",
+    );
+    await userEvent.click(screen.getByTestId("custom-domain-submit"));
+    const banner = await screen.findByTestId("custom-domain-error");
+    expect(banner.getAttribute("data-code")).toBe("domain_not_available");
+  });
+
+  it("announces a status change politely", async () => {
+    render(<CustomDomainCard api={api([row()])} canRequest />);
+    expect(
+      (await screen.findByTestId("custom-domain-state")).getAttribute(
+        "aria-live",
+      ),
+    ).toBe("polite");
   });
 });

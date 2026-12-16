@@ -1,11 +1,10 @@
 /**
- * The app's custom-domain rows, as the cockpit's APP routes answer them (ajna-cockpit-backend
- * `src/handlers/domain_requests.py` `_public_view`), through the app backend's relay
- * (ajna-cloud-sdk `ajna_cloud/handlers/domain_relay.py`: `GET` and `POST /v1/domain-requests`).
- * No person data, no account data: what the app's admin needs to add the DNS records.
+ * The app's custom-domain rows, as the platform answers them to an app, through the SDK relay
+ * on the app's own backend (`GET` and `POST /v1/domain-requests`). No person data, no account
+ * data: what the app's admin needs to add the DNS records.
  */
 
-/** The registry's states (`src/config/domain_registry.py` STATUSES). */
+/** The states of a request in the platform's domain registry. */
 export const DOMAIN_STATUSES = [
   "requested",
   "approved",
@@ -19,7 +18,7 @@ export const DOMAIN_STATUSES = [
 ] as const;
 export type DomainStatus = (typeof DOMAIN_STATUSES)[number];
 
-/** One DNS record to add at the domain's DNS provider (`domain_progress._records`). */
+/** One DNS record to add at the domain's DNS provider. */
 export interface DomainRecord {
   type: string;
   name: string;
@@ -28,7 +27,7 @@ export interface DomainRecord {
   purpose: "validation" | "routing" | string;
 }
 
-/** A row as the app page sees it (`_public_view`): exactly these fields. */
+/** A row as the app page sees it: exactly these fields. */
 export interface DomainRow {
   id: string;
   domain: string;
@@ -36,7 +35,7 @@ export interface DomainRow {
   kind: string;
   shape: string;
   status: DomainStatus;
-  /** A failure's code (design §10), "" otherwise. */
+  /** A failure's code, "" otherwise. */
   status_code: string;
   dns_mode: string;
   records: DomainRecord[];
@@ -52,7 +51,7 @@ export interface DomainRow {
  * `domain-status.ts`. A code outside this list is shown as "unexpected", with the code itself.
  */
 export const DOMAINS_ERROR_CODES = [
-  // the request itself (domain_registry / domain_checks)
+  // the request itself
   "invalid_domain",
   "invalid_request",
   "not_in_this_slice",

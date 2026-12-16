@@ -1,8 +1,8 @@
 /**
  * What the app's admin (possibly a customer's) reads about a custom-domain request: one plain
  * status word, one sentence that says what happens next or what to do, and one sentence per
- * refusal code. Mapped from the registry's `status` / `status_code`
- * (ajna-cockpit-backend `src/config/domain_registry.py`, `src/handlers/domain_progress.py`).
+ * refusal code. Mapped from the platform's domain registry (`status` / `status_code`). A code is
+ * never part of a sentence: it is returned apart, for a small "Reference" line.
  * The app's admin cannot retry or remove a row: those are the platform team's (operator) actions,
  * so each sentence says when to ask them.
  */
@@ -16,6 +16,8 @@ export interface DomainState {
   label: string;
   tone: DomainTone;
   sentence: string;
+  /** A failure's code, for the platform team (shown apart, never in the sentence). */
+  reference?: string;
 }
 
 const STATES: Readonly<Record<Exclude<DomainStatus, "failed">, DomainState>> = {
@@ -84,7 +86,7 @@ export const FAILURE_SENTENCES: Readonly<Record<string, string>> = {
 };
 
 const UNKNOWN_FAILURE =
-  "The request stopped. Ask your platform team, and give them the code shown here.";
+  "The request stopped. Ask your platform team, and give them the reference shown here.";
 
 export function domainState(
   row: Pick<DomainRow, "status" | "status_code">,
@@ -94,7 +96,8 @@ export function domainState(
     return {
       label: "Needs attention",
       tone: "destructive",
-      sentence: `${FAILURE_SENTENCES[code] ?? UNKNOWN_FAILURE} (Code: ${code})`,
+      sentence: FAILURE_SENTENCES[code] ?? UNKNOWN_FAILURE,
+      reference: code,
     };
   }
   return STATES[row.status];
@@ -176,12 +179,22 @@ const REFUSALS: Readonly<Record<string, string>> = {
     "This page did not say which organisation it is for. Contact your platform team.",
 };
 
-/** The sentence for an error from the domains client (or any other thrown value). */
+/** The sentence for an error from the domains client (or any other thrown value). No code in
+ *  it: see :func:`domainsErrorReference`. */
 export function domainsErrorMessage(error: unknown): string {
   if (error instanceof DomainsError) {
     if (error.code === "unexpected")
-      return `The platform gave an unexpected answer${error.raw ? ` (${error.raw})` : ""}. Try again later.`;
-    return REFUSALS[error.code] ?? `The request was refused (${error.code}).`;
+      return "The platform gave an unexpected answer. Try again later.";
+    return (
+      REFUSALS[error.code] ?? "The request was refused. Ask your platform team."
+    );
   }
   return error instanceof Error ? error.message : "Unexpected error.";
+}
+
+/** The code behind an error, for a small "Reference" line (the server's own code when it is
+ *  outside the contract), or "" for an error with no code. */
+export function domainsErrorReference(error: unknown): string {
+  if (!(error instanceof DomainsError)) return "";
+  return error.code === "unexpected" ? (error.raw ?? "unexpected") : error.code;
 }

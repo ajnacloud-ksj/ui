@@ -139,4 +139,25 @@ describe("domainsApi", () => {
     expect(row).not.toHaveProperty("cert_arn");
     expect(row).not.toHaveProperty("requested_by");
   });
+
+  it("never puts the server's raw code into the sentence a person reads", async () => {
+    const { domainsErrorMessage, domainsErrorReference } =
+      await import("./domain-status");
+    const odd = new DomainsError("unexpected", 500, "SOME_INTERNAL_CODE");
+    expect(domainsErrorMessage(odd)).not.toMatch(/SOME_INTERNAL_CODE/);
+    expect(domainsErrorReference(odd)).toBe("SOME_INTERNAL_CODE");
+  });
+
+  it("names no private source file or design section in the package source", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = join(process.cwd(), "src", "auth", "domains");
+    for (const file of readdirSync(dir)) {
+      if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
+      const text = readFileSync(join(dir, file), "utf8");
+      expect(text, file).not.toMatch(
+        /\.py\b|\/handlers\/|§|_public_view|_records\b/,
+      );
+    }
+  });
 });
