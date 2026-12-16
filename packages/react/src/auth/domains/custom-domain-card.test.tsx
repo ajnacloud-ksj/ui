@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,13 @@ function api(rows: DomainRow[], over: Partial<DomainsApi> = {}): DomainsApi {
 }
 
 afterEach(() => vi.useRealTimers());
+
+/** Move the fake clock by `ms` inside act(), running the timers and the promises they start. */
+async function flush(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
 
 describe("CustomDomainCard", () => {
   it("offers the form to the app's admin when there is no name", async () => {
@@ -156,7 +163,8 @@ describe("CustomDomainCard", () => {
   });
 
   it("reads a moving row again, and stops once it settles", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Pure fake timers, advanced by hand: no wall-clock wait anywhere (CI-safe).
+    vi.useFakeTimers();
     const list = vi
       .fn()
       .mockResolvedValueOnce([row({ status: "waiting_dns", records: RECORDS })])
@@ -164,22 +172,18 @@ describe("CustomDomainCard", () => {
     render(
       <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
     );
-    expect(
-      (await screen.findByTestId("custom-domain-status")).textContent,
-    ).toContain("Add the DNS records");
-    await act(async () => {
-      vi.advanceTimersByTime(1100);
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId("custom-domain-status").textContent).toContain(
-        "Live",
-      ),
+    await flush(0); // the first read resolves
+    expect(screen.getByTestId("custom-domain-status").textContent).toContain(
+      "Add the DNS records",
     );
-    const calls = list.mock.calls.length;
-    await act(async () => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(list.mock.calls.length).toBe(calls);
+    expect(list).toHaveBeenCalledTimes(1);
+    await flush(1000); // one poll: the second read resolves
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("custom-domain-status").textContent).toContain(
+      "Live",
+    );
+    await flush(5000); // settled: no more reads
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it("reads once when the host builds the api inline on every render", async () => {
@@ -202,20 +206,20 @@ describe("CustomDomainCard", () => {
   });
 
   it("stops reading when the card is gone", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
     const list = vi.fn(async () => [
       row({ status: "waiting_dns", records: RECORDS }),
     ]);
     const { unmount } = render(
       <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
     );
-    await screen.findByTestId("custom-domain-status");
+    await flush(0);
+    expect(screen.getByTestId("custom-domain-status")).toBeTruthy();
+    await flush(1000); // still moving: it polls while shown
+    expect(list).toHaveBeenCalledTimes(2);
     unmount();
-    const calls = list.mock.calls.length;
-    await act(async () => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(list.mock.calls.length).toBe(calls);
+    await flush(5000);
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a refusal's code out of the sentence, on a reference line", async () => {
