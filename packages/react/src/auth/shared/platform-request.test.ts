@@ -112,4 +112,61 @@ describe("platformSend: one session refresh on 401", () => {
     await expect(send("GET", "/api/x")).rejects.toMatchObject({ status: 401 });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
+
+  it("treats a refresh that throws as failed: the typed 401 is kept, no replay", async () => {
+    const { send, fetchImpl } = sender(
+      [answer(401, { code: "session_expired" })],
+      async () => {
+        throw new Error("boom");
+      },
+    );
+    await expect(send("GET", "/api/x")).rejects.toMatchObject({
+      code: "session_expired",
+      status: 401,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent 401s on one client share ONE refresh, and both replay", async () => {
+    let release: (r: "refreshed") => void = () => {};
+    const refresh = vi.fn(
+      () => new Promise<"refreshed">((resolve) => (release = resolve)),
+    );
+    const { send } = sender(
+      [
+        answer(401, { code: "session_expired" }),
+        answer(401, { code: "session_expired" }),
+        answer(200, { n: 1 }),
+        answer(200, { n: 2 }),
+      ],
+      refresh,
+    );
+    const both = Promise.all([send("GET", "/api/a"), send("GET", "/api/b")]);
+    await new Promise((r) => setTimeout(r, 0));
+    release("refreshed");
+    await expect(both).resolves.toHaveLength(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the caller what the refresh answered (the session_refresh detail)", async () => {
+    const seen: unknown[] = [];
+    const fetchImpl = vi.fn(async () =>
+      answer(401, { code: "session_expired" }),
+    );
+    const send = platformSend(
+      {
+        apiBase: "/api",
+        fetch: fetchImpl,
+        csrf: () => "c",
+        refresh: async () => "failed",
+      },
+      new Set(["session_expired"]),
+      (code, status, raw, detail) => {
+        seen.push(detail?.session_refresh);
+        return new E(code, status);
+      },
+    );
+    await expect(send("GET", "/api/x")).rejects.toBeInstanceOf(E);
+    expect(seen).toEqual(["failed"]);
+  });
 });

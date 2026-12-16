@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
+// The session module is mocked as a whole: a spy on an ES module namespace may not intercept.
+const session = vi.hoisted(() => ({ calls: 0, result: "refused" as string }));
+vi.mock("../session/bff-signin", () => ({
+  refreshUnlessIdle: async () => {
+    session.calls += 1;
+    return session.result;
+  },
+}));
+
 import { domainsApi, DomainsError, readRows } from "./domains-api";
 
 const ROW = {
@@ -180,11 +189,8 @@ describe("domainsApi: an expired session is renewed once", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("refreshes with the library's own session refresh by default", async () => {
-    const session = await import("../session/bff-signin");
-    const spy = vi
-      .spyOn(session, "refreshBffSession")
-      .mockResolvedValue("refused");
+  it("refreshes with the session module's idle-aware refresh by default", async () => {
+    session.result = "refused";
     const fetchImpl = vi.fn(async () =>
       answer(401, { code: "person_session_required" }),
     );
@@ -195,8 +201,9 @@ describe("domainsApi: an expired session is renewed once", () => {
     });
     await expect(api.list()).rejects.toMatchObject({
       code: "person_session_required",
+      refresh: "refused",
     });
-    expect(spy).toHaveBeenCalledTimes(1);
-    spy.mockRestore();
+    expect(session.calls).toBe(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

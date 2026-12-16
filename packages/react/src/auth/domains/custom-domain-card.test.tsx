@@ -249,10 +249,16 @@ describe("CustomDomainCard", () => {
 
   it("stops reading once the session has ended (no polling with a dead session)", async () => {
     vi.useFakeTimers();
+    const ended = new DomainsError(
+      "person_session_required",
+      401,
+      null,
+      "refused",
+    );
     const list = vi
       .fn()
       .mockResolvedValueOnce([row({ status: "waiting_dns", records: RECORDS })])
-      .mockRejectedValue(new DomainsError("person_session_required", 401));
+      .mockRejectedValue(ended);
     render(
       <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
     );
@@ -262,7 +268,53 @@ describe("CustomDomainCard", () => {
       /session ended/i,
     );
     expect(list).toHaveBeenCalledTimes(2);
-    await flush(5000);
+    await flush(60_000);
     expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps reading, slower, after a refresh that failed for a moment", async () => {
+    vi.useFakeTimers();
+    const blip = new DomainsError(
+      "person_session_required",
+      401,
+      null,
+      "failed",
+    );
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([row({ status: "waiting_dns", records: RECORDS })])
+      .mockRejectedValueOnce(blip)
+      .mockResolvedValue([row({ status: "active", records: RECORDS })]);
+    render(
+      <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
+    );
+    await flush(0);
+    await flush(1000); // the blip
+    expect(list).toHaveBeenCalledTimes(2);
+    await flush(1000); // backed off: not yet
+    expect(list).toHaveBeenCalledTimes(2);
+    await flush(1000); // 2 s after the blip: it reads again, and settles
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("custom-domain-status").textContent).toContain(
+      "Live",
+    );
+  });
+
+  it("gives up after a bounded number of failed reads", async () => {
+    vi.useFakeTimers();
+    const blip = new DomainsError("domain_relay_unreachable", 502);
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([row({ status: "waiting_dns", records: RECORDS })])
+      .mockRejectedValue(blip);
+    render(
+      <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
+    );
+    await flush(0);
+    for (let i = 0; i < 20; i++) await flush(600_000);
+    const calls = list.mock.calls.length;
+    expect(calls).toBeLessThanOrEqual(1 + 6);
+    await flush(3_600_000);
+    expect(list.mock.calls.length).toBe(calls);
   });
 });

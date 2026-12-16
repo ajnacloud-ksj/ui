@@ -22,7 +22,7 @@ import {
   ENDED,
   MOVING,
 } from "./domain-status";
-import type { DomainsApi } from "./domains-api";
+import { type DomainsApi, DomainsError } from "./domains-api";
 import type { DomainRecord, DomainRow } from "./domains-contract";
 
 export interface CustomDomainCardProps {
@@ -34,6 +34,9 @@ export interface CustomDomainCardProps {
   /** The example in the field's hint. @default "app.example.com" */
   example?: string;
 }
+
+/** Failed reads in a row after which the card stops reading (the person reloads the page). */
+const MAX_FAILED_READS = 6;
 
 /** The codes that mean the person's session is over. */
 const SESSION_ENDED: ReadonlySet<string> = new Set([
@@ -140,7 +143,11 @@ export function CustomDomainCard({
   const [error, setError] = useState<{
     message: string;
     reference: string;
+    /** The session is over: a session code whose one refresh did not fail for a moment. */
+    ended: boolean;
   } | null>(null);
+  // Consecutive failed reads: each one doubles the wait; MAX_FAILED_READS stop the reads.
+  const [failures, setFailures] = useState(0);
   // The api is held in a ref: a host may build it inline (`api={domainsApi({...})}`), a new object
   // on every render, and keying the reads on it would read again on every render, forever. The
   // card reads on mount and while a row moves; a host that changes org remounts it (key).
@@ -152,6 +159,9 @@ export function CustomDomainCard({
     setError({
       message: domainsErrorMessage(e),
       reference: domainsErrorReference(e),
+      ended:
+        SESSION_ENDED.has(domainsErrorReference(e)) &&
+        !(e instanceof DomainsError && e.refresh === "failed"),
     });
   const [name, setName] = useState("");
   const [sending, setSending] = useState(false);
@@ -165,8 +175,13 @@ export function CustomDomainCard({
         if (!live) return;
         setRows(found);
         setError(null);
+        setFailures(0);
       },
-      (e: unknown) => live && fail(e),
+      (e: unknown) => {
+        if (!live) return;
+        fail(e);
+        setFailures((n) => n + 1);
+      },
     );
     return () => {
       live = false;
@@ -176,22 +191,23 @@ export function CustomDomainCard({
   useEffect(fetchRows, [fetchRows]);
 
   const { live, ended } = current(rows ?? []);
-  // A session that has ended (one refresh could not renew it) stops the reads: polling with a
-  // dead session only repeats the same refusal.
-  const sessionEnded = error !== null && SESSION_ENDED.has(error.reference);
-  const moving = live !== undefined && MOVING.has(live.status) && !sessionEnded;
+  // The reads stop when the session has ended (polling with a dead session only repeats the same
+  // refusal) or after MAX_FAILED_READS failed reads in a row; a failed read for a moment (a
+  // refresh that "failed", the platform not answering) waits twice as long before the next one.
+  const stopped = (error?.ended ?? false) || failures >= MAX_FAILED_READS;
+  const moving = live !== undefined && MOVING.has(live.status) && !stopped;
+  const delay = refreshMs * 2 ** failures;
   useEffect(() => {
     if (!moving) return;
     let stop: (() => void) | undefined;
-    const timer = setInterval(() => {
-      stop?.();
+    const timer = setTimeout(() => {
       stop = fetchRows();
-    }, refreshMs);
+    }, delay);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       stop?.();
     };
-  }, [moving, fetchRows, refreshMs]);
+  }, [moving, fetchRows, delay]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

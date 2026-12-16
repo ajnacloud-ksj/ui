@@ -429,6 +429,20 @@ export function refreshBffSession(): Promise<TBffRefreshResult> {
   return refreshInFlight;
 }
 
+/**
+ * The refresh for a call that is NOT the person's own activity (a screen's background read, a
+ * poll): an idle-expired session is never renewed (idle-timeout.ts: every refresh path asks
+ * `enforceIdleTimeout()` before it spends a refresh token). Idle-ended: the idle state is
+ * cleared and the answer is "refused", with no refresh spent; otherwise `refreshBffSession()`.
+ */
+export function refreshUnlessIdle(): Promise<TBffRefreshResult> {
+  if (enforceIdleTimeout()) {
+    clearIdleState();
+    return Promise.resolve("refused");
+  }
+  return refreshBffSession();
+}
+
 async function requestRefresh(): Promise<TBffRefreshResult> {
   const url = cookieModeUrl(REFRESH_PATH);
   if (!url) return "refused";

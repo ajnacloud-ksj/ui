@@ -5,6 +5,8 @@
  * "unexpected" and keeps the server's own code, never mapped to another one.
  */
 
+import type { TBffRefreshResult } from "../session/bff-signin";
+
 export type PlatformFetch = (
   url: string,
   init?: RequestInit,
@@ -22,11 +24,8 @@ export interface PlatformClientOptions {
    * Given, a 401 that is not `SIGN_IN_REQUIRED` gets ONE refresh; "refreshed" replays the call
    * once, anything else keeps the 401. Absent: a 401 is the answer.
    */
-  refresh?: () => Promise<SessionRefreshResult>;
+  refresh?: () => Promise<TBffRefreshResult>;
 }
-
-/** What a session refresh answered: rotated, definitively over, or a transient failure. */
-export type SessionRefreshResult = "refreshed" | "refused" | "failed";
 
 /**
  * The codes the client itself raises: no answer, no CSRF value, a call with no credential at all
@@ -71,11 +70,15 @@ function errorFrom<E extends Error>(
   body: unknown,
   known: ReadonlySet<string>,
   make: ErrorFactory<E>,
+  refreshed?: TBffRefreshResult,
 ): E {
-  const detail =
+  const answer =
     typeof body === "object" && body !== null
       ? (body as Record<string, unknown>)
       : {};
+  // What the one session refresh answered, when it ran ("refused": the session is over;
+  // "failed": transient, try again later).
+  const detail = refreshed ? { ...answer, session_refresh: refreshed } : answer;
   const code = detail.code;
   if (response.status === 401 && code === SIGN_IN_REQUIRED)
     return make("sign_in_required", response.status, null, detail);
@@ -99,6 +102,23 @@ export function platformSend<E extends Error>(
     options.fetch ?? ((url, init) => fetch(url, init));
   const csrf = options.csrf ?? cookieCsrf;
   const refresh = options.refresh;
+  // Concurrent 401s on this client share ONE refresh. A refresh that throws counts as "failed".
+  let refreshing: Promise<TBffRefreshResult> | null = null;
+  const renew = (): Promise<TBffRefreshResult> => {
+    if (!refresh) return Promise.resolve("refused");
+    if (!refreshing) {
+      refreshing = (async () => {
+        try {
+          return await refresh();
+        } catch {
+          return "failed" as const;
+        }
+      })().finally(() => {
+        refreshing = null;
+      });
+    }
+    return refreshing;
+  };
   async function attempt<T>(
     method: string,
     url: string,
@@ -136,15 +156,18 @@ export function platformSend<E extends Error>(
           : undefined;
       // An expired session (not a call with no credential): ONE refresh, then ONE replay. The
       // replay reads the CSRF value again (the refresh rotated the session).
+      let refreshed: TBffRefreshResult | undefined;
       if (
         response.status === 401 &&
         code !== SIGN_IN_REQUIRED &&
         refresh &&
-        !replayed &&
-        (await refresh()) === "refreshed"
-      )
-        return attempt<T>(method, url, body, true);
-      throw errorFrom(response, answer, known, make);
+        !replayed
+      ) {
+        refreshed = await renew();
+        if (refreshed === "refreshed")
+          return attempt<T>(method, url, body, true);
+      }
+      throw errorFrom(response, answer, known, make, refreshed);
     }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
