@@ -17,6 +17,7 @@ const AUTH_ENTRIES = new Set([
   "account",
   "org-settings",
   "people",
+  "domains",
   "capabilities",
 ]);
 const entry = Object.fromEntries(

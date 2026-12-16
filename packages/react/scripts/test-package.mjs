@@ -78,6 +78,7 @@ try {
     "./account",
     "./org-settings",
     "./people",
+    "./domains",
     "./capabilities",
   ]) {
     assert(manifest.exports[subpath], `missing export ${subpath}`);
@@ -131,7 +132,9 @@ try {
   await walk("index.js");
   for (const file of reachable) {
     assert(
-      !/^(signin|session|members|account|org-settings|people)\.js$/.test(file),
+      !/^(signin|session|members|account|org-settings|people|domains)\.js$/.test(
+        file,
+      ),
       `the root entry reaches ${file}`,
     );
     const text = await readFile(join(installed, "dist", file), "utf8");
