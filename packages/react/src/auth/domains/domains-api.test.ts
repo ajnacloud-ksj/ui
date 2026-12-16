@@ -161,3 +161,42 @@ describe("domainsApi", () => {
     }
   });
 });
+
+describe("domainsApi: an expired session is renewed once", () => {
+  it("uses the injected refresh, then replays the read", async () => {
+    const refresh = vi.fn(async () => "refreshed" as const);
+    const responses = [
+      answer(401, { code: "person_session_required" }),
+      answer(200, { domains: [ROW] }),
+    ];
+    const fetchImpl = vi.fn(async () => responses.shift() as Response);
+    const api = domainsApi({
+      apiBase: "/api",
+      tenant: "acme",
+      fetch: fetchImpl,
+      refresh,
+    });
+    await expect(api.list()).resolves.toEqual([ROW]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes with the library's own session refresh by default", async () => {
+    const session = await import("../session/bff-signin");
+    const spy = vi
+      .spyOn(session, "refreshBffSession")
+      .mockResolvedValue("refused");
+    const fetchImpl = vi.fn(async () =>
+      answer(401, { code: "person_session_required" }),
+    );
+    const api = domainsApi({
+      apiBase: "/api",
+      tenant: "acme",
+      fetch: fetchImpl,
+    });
+    await expect(api.list()).rejects.toMatchObject({
+      code: "person_session_required",
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+});

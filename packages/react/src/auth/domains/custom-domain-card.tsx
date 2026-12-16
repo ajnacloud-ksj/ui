@@ -35,6 +35,14 @@ export interface CustomDomainCardProps {
   example?: string;
 }
 
+/** The codes that mean the person's session is over. */
+const SESSION_ENDED: ReadonlySet<string> = new Set([
+  "person_session_required",
+  "sign_in_required",
+  "relay_person_token_not_for_app",
+  "csrf_missing",
+]);
+
 const PURPOSE: Readonly<Record<string, string>> = {
   validation: "Proves the name for the certificate",
   routing: "Sends visitors to the app",
@@ -168,7 +176,10 @@ export function CustomDomainCard({
   useEffect(fetchRows, [fetchRows]);
 
   const { live, ended } = current(rows ?? []);
-  const moving = live !== undefined && MOVING.has(live.status);
+  // A session that has ended (one refresh could not renew it) stops the reads: polling with a
+  // dead session only repeats the same refusal.
+  const sessionEnded = error !== null && SESSION_ENDED.has(error.reference);
+  const moving = live !== undefined && MOVING.has(live.status) && !sessionEnded;
   useEffect(() => {
     if (!moving) return;
     let stop: (() => void) | undefined;

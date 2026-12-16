@@ -5,6 +5,7 @@
  * write, server codes passed through by name. Every call names the app's tenant (`X-Tenant-ID`):
  * the relay sends that org, never one from the page.
  */
+import { refreshBffSession } from "../session/bff-signin";
 import {
   type ClientCode,
   type PlatformClientOptions,
@@ -129,8 +130,15 @@ export function domainsApi(options: DomainsApiOptions): DomainsApi {
     headers.set("X-Tenant-ID", tenant);
     return base(url, { ...init, headers });
   };
+  // An expired session is renewed once, with the session module's own (single-flight) refresh,
+  // unless the host gives another: a Settings page left open while a name waits for its DNS
+  // records must not end on the session's short lifetime.
   const send = platformSend(
-    { ...options, fetch: withTenant },
+    {
+      ...options,
+      fetch: withTenant,
+      refresh: options.refresh ?? refreshBffSession,
+    },
     KNOWN,
     (code, status, raw) =>
       new DomainsError(code as DomainsClientCode, status, raw),

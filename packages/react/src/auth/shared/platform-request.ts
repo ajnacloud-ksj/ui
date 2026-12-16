@@ -17,7 +17,16 @@ export interface PlatformClientOptions {
   fetch?: PlatformFetch;
   /** Reads the CSRF double-submit value; default: the `__Host-ajna_csrf` cookie. */
   csrf?: () => string | null;
+  /**
+   * Renews an expired cookie session (for example the session module's `refreshBffSession`).
+   * Given, a 401 that is not `SIGN_IN_REQUIRED` gets ONE refresh; "refreshed" replays the call
+   * once, anything else keeps the 401. Absent: a 401 is the answer.
+   */
+  refresh?: () => Promise<SessionRefreshResult>;
 }
+
+/** What a session refresh answered: rotated, definitively over, or a transient failure. */
+export type SessionRefreshResult = "refreshed" | "refused" | "failed";
 
 /**
  * The codes the client itself raises: no answer, no CSRF value, a call with no credential at all
@@ -57,12 +66,12 @@ export function cookieCsrf(): string | null {
   return null;
 }
 
-async function errorFrom<E extends Error>(
+function errorFrom<E extends Error>(
   response: Response,
+  body: unknown,
   known: ReadonlySet<string>,
   make: ErrorFactory<E>,
-): Promise<E> {
-  const body: unknown = await response.json().catch(() => null);
+): E {
   const detail =
     typeof body === "object" && body !== null
       ? (body as Record<string, unknown>)
@@ -89,10 +98,12 @@ export function platformSend<E extends Error>(
   const fetchImpl: PlatformFetch =
     options.fetch ?? ((url, init) => fetch(url, init));
   const csrf = options.csrf ?? cookieCsrf;
-  return async function send<T>(
+  const refresh = options.refresh;
+  async function attempt<T>(
     method: string,
     url: string,
-    body?: unknown,
+    body: unknown,
+    replayed: boolean,
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (method !== "GET") {
@@ -117,8 +128,32 @@ export function platformSend<E extends Error>(
     } catch {
       throw make("network", null, null);
     }
-    if (!response.ok) throw await errorFrom(response, known, make);
+    if (!response.ok) {
+      const answer: unknown = await response.json().catch(() => null);
+      const code =
+        typeof answer === "object" && answer !== null
+          ? (answer as Record<string, unknown>).code
+          : undefined;
+      // An expired session (not a call with no credential): ONE refresh, then ONE replay. The
+      // replay reads the CSRF value again (the refresh rotated the session).
+      if (
+        response.status === 401 &&
+        code !== SIGN_IN_REQUIRED &&
+        refresh &&
+        !replayed &&
+        (await refresh()) === "refreshed"
+      )
+        return attempt<T>(method, url, body, true);
+      throw errorFrom(response, answer, known, make);
+    }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
+  }
+  return function send<T>(
+    method: string,
+    url: string,
+    body?: unknown,
+  ): Promise<T> {
+    return attempt<T>(method, url, body, false);
   };
 }

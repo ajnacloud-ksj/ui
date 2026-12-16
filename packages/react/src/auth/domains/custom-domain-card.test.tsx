@@ -246,4 +246,23 @@ describe("CustomDomainCard", () => {
       ),
     ).toBe("polite");
   });
+
+  it("stops reading once the session has ended (no polling with a dead session)", async () => {
+    vi.useFakeTimers();
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([row({ status: "waiting_dns", records: RECORDS })])
+      .mockRejectedValue(new DomainsError("person_session_required", 401));
+    render(
+      <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
+    );
+    await flush(0);
+    await flush(1000); // the poll meets an ended session
+    expect(screen.getByTestId("custom-domain-error").textContent).toMatch(
+      /session ended/i,
+    );
+    expect(list).toHaveBeenCalledTimes(2);
+    await flush(5000);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
 });
