@@ -36,6 +36,7 @@ export {
   lastBootResult,
   purgeBrowserTokens,
   refreshBffSession,
+  refreshUnlessIdle,
   signInDecision,
   signInStartBegan,
   signOutBffSession,

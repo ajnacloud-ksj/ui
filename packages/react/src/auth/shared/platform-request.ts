@@ -5,6 +5,8 @@
  * "unexpected" and keeps the server's own code, never mapped to another one.
  */
 
+import type { TBffRefreshResult } from "../session/bff-signin";
+
 export type PlatformFetch = (
   url: string,
   init?: RequestInit,
@@ -17,6 +19,12 @@ export interface PlatformClientOptions {
   fetch?: PlatformFetch;
   /** Reads the CSRF double-submit value; default: the `__Host-ajna_csrf` cookie. */
   csrf?: () => string | null;
+  /**
+   * Renews an expired cookie session (for example the session module's `refreshBffSession`).
+   * Given, a 401 that is not `SIGN_IN_REQUIRED` gets ONE refresh; "refreshed" replays the call
+   * once, anything else keeps the 401. Absent: a 401 is the answer.
+   */
+  refresh?: () => Promise<TBffRefreshResult>;
 }
 
 /**
@@ -57,16 +65,21 @@ export function cookieCsrf(): string | null {
   return null;
 }
 
-async function errorFrom<E extends Error>(
+function errorFrom<E extends Error>(
   response: Response,
+  body: unknown,
   known: ReadonlySet<string>,
   make: ErrorFactory<E>,
-): Promise<E> {
-  const body: unknown = await response.json().catch(() => null);
-  const detail =
+  refreshed?: TBffRefreshResult,
+): E {
+  const answer: Record<string, unknown> =
     typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>)
+      ? { ...(body as Record<string, unknown>) }
       : {};
+  delete answer.session_refresh;
+  // What the one session refresh answered, when it ran ("refused": the session is over;
+  // "failed": transient, try again later). Only the client sets it: a server's copy is dropped.
+  const detail = refreshed ? { ...answer, session_refresh: refreshed } : answer;
   const code = detail.code;
   if (response.status === 401 && code === SIGN_IN_REQUIRED)
     return make("sign_in_required", response.status, null, detail);
@@ -89,10 +102,29 @@ export function platformSend<E extends Error>(
   const fetchImpl: PlatformFetch =
     options.fetch ?? ((url, init) => fetch(url, init));
   const csrf = options.csrf ?? cookieCsrf;
-  return async function send<T>(
+  const refresh = options.refresh;
+  // Concurrent 401s on this client share ONE refresh. A refresh that throws counts as "failed".
+  let refreshing: Promise<TBffRefreshResult> | null = null;
+  const renew = (): Promise<TBffRefreshResult> => {
+    if (!refresh) return Promise.resolve("refused");
+    if (!refreshing) {
+      refreshing = (async () => {
+        try {
+          return await refresh();
+        } catch {
+          return "failed" as const;
+        }
+      })().finally(() => {
+        refreshing = null;
+      });
+    }
+    return refreshing;
+  };
+  async function attempt<T>(
     method: string,
     url: string,
-    body?: unknown,
+    body: unknown,
+    replayed: boolean,
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (method !== "GET") {
@@ -117,8 +149,35 @@ export function platformSend<E extends Error>(
     } catch {
       throw make("network", null, null);
     }
-    if (!response.ok) throw await errorFrom(response, known, make);
+    if (!response.ok) {
+      const answer: unknown = await response.json().catch(() => null);
+      const code =
+        typeof answer === "object" && answer !== null
+          ? (answer as Record<string, unknown>).code
+          : undefined;
+      // An expired session (not a call with no credential): ONE refresh, then ONE replay. The
+      // replay reads the CSRF value again (the refresh rotated the session).
+      let refreshed: TBffRefreshResult | undefined;
+      if (
+        response.status === 401 &&
+        code !== SIGN_IN_REQUIRED &&
+        refresh &&
+        !replayed
+      ) {
+        refreshed = await renew();
+        if (refreshed === "refreshed")
+          return attempt<T>(method, url, body, true);
+      }
+      throw errorFrom(response, answer, known, make, refreshed);
+    }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
+  }
+  return function send<T>(
+    method: string,
+    url: string,
+    body?: unknown,
+  ): Promise<T> {
+    return attempt<T>(method, url, body, false);
   };
 }

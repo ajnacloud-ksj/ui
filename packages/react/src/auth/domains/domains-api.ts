@@ -5,6 +5,7 @@
  * write, server codes passed through by name. Every call names the app's tenant (`X-Tenant-ID`):
  * the relay sends that org, never one from the page.
  */
+import { refreshUnlessIdle } from "../session/bff-signin";
 import {
   type ClientCode,
   type PlatformClientOptions,
@@ -30,17 +31,21 @@ export class DomainsError extends Error {
   readonly status: number | null;
   /** The server's own code when it is outside the contract (or what was wrong). */
   readonly raw: string | null;
+  /** What the one session refresh answered on a 401, when it ran. */
+  readonly refresh: "refreshed" | "refused" | "failed" | null;
 
   constructor(
     code: DomainsClientCode,
     status: number | null = null,
     raw: string | null = null,
+    refresh: "refreshed" | "refused" | "failed" | null = null,
   ) {
     super(code);
     this.name = "DomainsError";
     this.code = code;
     this.status = status;
     this.raw = raw;
+    this.refresh = refresh;
   }
 }
 
@@ -129,11 +134,26 @@ export function domainsApi(options: DomainsApiOptions): DomainsApi {
     headers.set("X-Tenant-ID", tenant);
     return base(url, { ...init, headers });
   };
+  // An expired session is renewed once, with the session module's idle-aware refresh (an
+  // idle-ended session is never renewed by a background read), unless the host gives another:
+  // a Settings page left open while a name waits for its DNS records must not end on the
+  // session's short lifetime.
   const send = platformSend(
-    { ...options, fetch: withTenant },
+    {
+      ...options,
+      fetch: withTenant,
+      refresh: options.refresh ?? refreshUnlessIdle,
+    },
     KNOWN,
-    (code, status, raw) =>
-      new DomainsError(code as DomainsClientCode, status, raw),
+    (code, status, raw, detail) => {
+      const r = detail?.session_refresh;
+      return new DomainsError(
+        code as DomainsClientCode,
+        status,
+        raw,
+        r === "refreshed" || r === "refused" || r === "failed" ? r : null,
+      );
+    },
   );
   const url = `${options.apiBase}/v1/domain-requests`;
   return {
