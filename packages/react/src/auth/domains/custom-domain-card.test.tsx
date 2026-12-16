@@ -317,4 +317,20 @@ describe("CustomDomainCard", () => {
     await flush(3_600_000);
     expect(list.mock.calls.length).toBe(calls);
   });
+
+  it("keeps polling a row that stays in DNS, at the base interval", async () => {
+    vi.useFakeTimers();
+    const list = vi.fn(async () => [
+      row({ status: "waiting_dns", records: RECORDS }),
+    ]);
+    render(
+      <CustomDomainCard api={api([], { list })} canRequest refreshMs={1000} />,
+    );
+    await flush(0);
+    expect(list).toHaveBeenCalledTimes(1);
+    await flush(1000);
+    await flush(1000);
+    await flush(1000);
+    expect(list).toHaveBeenCalledTimes(4);
+  });
 });

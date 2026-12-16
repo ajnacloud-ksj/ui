@@ -169,4 +169,25 @@ describe("platformSend: one session refresh on 401", () => {
     await expect(send("GET", "/api/x")).rejects.toBeInstanceOf(E);
     expect(seen).toEqual(["failed"]);
   });
+
+  it("never lets the server set session_refresh: only the client's own answer counts", async () => {
+    const seen: unknown[] = [];
+    const fetchImpl = vi.fn(async () =>
+      answer(401, { code: "session_expired", session_refresh: "failed" }),
+    );
+    const send = platformSend(
+      { apiBase: "/api", fetch: fetchImpl, csrf: () => "c" },
+      new Set(["session_expired"]),
+      (code, status, raw, detail) => {
+        seen.push(
+          detail && "session_refresh" in detail
+            ? detail.session_refresh
+            : "absent",
+        );
+        return new E(code, status);
+      },
+    );
+    await expect(send("GET", "/api/x")).rejects.toBeInstanceOf(E);
+    expect(seen).toEqual(["absent"]);
+  });
 });

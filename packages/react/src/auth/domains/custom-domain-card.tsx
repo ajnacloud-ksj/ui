@@ -148,6 +148,9 @@ export function CustomDomainCard({
   } | null>(null);
   // Consecutive failed reads: each one doubles the wait; MAX_FAILED_READS stop the reads.
   const [failures, setFailures] = useState(0);
+  // Completed reads: each one (good or failed) re-arms the next timer, so a row that keeps
+  // moving with nothing else changing (waiting for DNS) is still read again.
+  const [reads, setReads] = useState(0);
   // The api is held in a ref: a host may build it inline (`api={domainsApi({...})}`), a new object
   // on every render, and keying the reads on it would read again on every render, forever. The
   // card reads on mount and while a row moves; a host that changes org remounts it (key).
@@ -176,11 +179,13 @@ export function CustomDomainCard({
         setRows(found);
         setError(null);
         setFailures(0);
+        setReads((n) => n + 1);
       },
       (e: unknown) => {
         if (!live) return;
         fail(e);
         setFailures((n) => n + 1);
+        setReads((n) => n + 1);
       },
     );
     return () => {
@@ -207,7 +212,7 @@ export function CustomDomainCard({
       clearTimeout(timer);
       stop?.();
     };
-  }, [moving, fetchRows, delay]);
+  }, [moving, fetchRows, delay, reads]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

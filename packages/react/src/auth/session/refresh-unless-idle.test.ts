@@ -9,6 +9,13 @@ vi.mock("./idle-timeout", async (real) => ({
   },
 }));
 
+// A cookie-mode page whose refresh route answers 200: the result is exactly "refreshed".
+vi.mock("./cookie-session", async (real) => ({
+  ...(await real<typeof import("./cookie-session")>()),
+  cookieModeUrl: (path: string) => `/api/v1${path}`,
+  cookieModeHeaders: () => ({}),
+}));
+
 const { refreshUnlessIdle } = await import("./bff-signin");
 
 afterEach(() => {
@@ -30,9 +37,8 @@ describe("refreshUnlessIdle", () => {
   it("refreshes a session that is not idle", async () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
-    const result = await refreshUnlessIdle();
-    // The refresh request went out (its answer depends on this page's cookie-mode setup).
-    expect(["refreshed", "refused", "failed"]).toContain(result);
+    await expect(refreshUnlessIdle()).resolves.toBe("refreshed");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(idle.cleared).toBe(0);
   });
 });

@@ -72,12 +72,13 @@ function errorFrom<E extends Error>(
   make: ErrorFactory<E>,
   refreshed?: TBffRefreshResult,
 ): E {
-  const answer =
+  const answer: Record<string, unknown> =
     typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>)
+      ? { ...(body as Record<string, unknown>) }
       : {};
+  delete answer.session_refresh;
   // What the one session refresh answered, when it ran ("refused": the session is over;
-  // "failed": transient, try again later).
+  // "failed": transient, try again later). Only the client sets it: a server's copy is dropped.
   const detail = refreshed ? { ...answer, session_refresh: refreshed } : answer;
   const code = detail.code;
   if (response.status === 401 && code === SIGN_IN_REQUIRED)
