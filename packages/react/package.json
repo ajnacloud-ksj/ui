@@ -289,6 +289,10 @@
       "types": "./dist/people.d.ts",
       "import": "./dist/people.js"
     },
+    "./domains": {
+      "types": "./dist/domains.d.ts",
+      "import": "./dist/domains.js"
+    },
     "./capabilities": {
       "types": "./dist/capabilities.d.ts",
       "import": "./dist/capabilities.js"
