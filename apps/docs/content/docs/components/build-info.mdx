@@ -1,0 +1,85 @@
+---
+title: Build Info
+description: Show which commit the UI was built from, and compare it with the API build.
+---
+
+import { BuildInfoSidebar } from "@/examples/build-info/build-info-sidebar";
+
+<ComponentPreview>
+  <BuildInfoSidebar />
+</ComponentPreview>
+
+<include>../../../examples/build-info/build-info-sidebar.tsx</include>
+
+## Usage
+
+Complete [Installation](/docs/installation) once.
+
+### Barrel
+
+```tsx
+import { BuildInfo } from "@ajnacloud/ui";
+```
+
+### Granular
+
+```tsx
+import { BuildInfo } from "@ajnacloud/ui/build-info";
+```
+
+### Basic usage
+
+```tsx
+<Sidebar.Footer>
+  <BuildInfo />
+</Sidebar.Footer>
+```
+
+BuildInfo shows `<ref> · <first 7 characters of the commit>`, for example `develop · 4f2a9e1`. A local build from a changed tree keeps its `-dirty` suffix: `main · 4f2a9e1-dirty`. Without a ref, it shows only the short commit. When the commit is unknown, BuildInfo renders nothing.
+
+By default, BuildInfo reads `VITE_AJNA_BUILD_COMMIT`, `VITE_AJNA_BUILD_REF` and `VITE_AJNA_BUILD_TIME` from `import.meta.env`. Outside a Vite build (for example, Next.js), `import.meta.env` is not available. Pass the values as props instead:
+
+```tsx
+<BuildInfo
+  commit={import.meta.env.VITE_AJNA_BUILD_COMMIT}
+  gitRef={import.meta.env.VITE_AJNA_BUILD_REF}
+  time={import.meta.env.VITE_AJNA_BUILD_TIME}
+/>
+```
+
+A prop overrides its variable. Pass `null` to mark a value as unknown.
+
+## Examples
+
+### Compare with the API build
+
+Pass `fetchApiBuild` to make the label a button. The button opens a popover with the UI build and the API build. If both commits are known and different, the popover shows a warning. BuildInfo calls `fetchApiBuild` each time the popover opens. It makes no HTTP calls itself.
+
+```tsx
+<BuildInfo fetchApiBuild={() => api.get("/v1/meta/build")} />
+```
+
+`fetchApiBuild` resolves to the body of the SDK's `GET /v1/meta/build`: `commit`, `ref`, `built_at` and an optional `sdk` version. The route needs a signed-in user, so use the app's authenticated client. If the promise rejects, the popover shows the API build as “Unavailable”.
+
+### In a collapsible sidebar
+
+The label is plain text and truncates in a narrow footer. To hide it when the sidebar collapses, add `className="group-data-[state=collapsed]/sidebar:hidden"`, as the example above does.
+
+## Accessibility
+
+- Without `fetchApiBuild`, BuildInfo is plain text and adds no tab stop.
+- With `fetchApiBuild`, the label is a native button. Its accessible name is the label text. Popover gives it keyboard support, focus management and Escape to close.
+- The popover has the title “Build”. The API entry is a polite live region, so its result is announced when it loads.
+- The warning icon is decorative. The mismatch warning is text.
+
+## API reference
+
+| Prop          | Type                      | Default                  | Purpose                                                       |
+| ------------- | ------------------------- | ------------------------ | ------------------------------------------------------------- |
+| commit        | string \| null            | `VITE_AJNA_BUILD_COMMIT` | The UI's full commit. A `-dirty` suffix is kept.              |
+| gitRef        | string \| null            | `VITE_AJNA_BUILD_REF`    | The UI's branch name.                                         |
+| time          | string \| null            | `VITE_AJNA_BUILD_TIME`   | The UI's UTC build time, shown in the popover.                |
+| fetchApiBuild | `() => Promise<ApiBuild>` | —                        | Reads the API build. When given, the label opens the popover. |
+| className     | string                    | —                        | Classes for the label or its button.                          |
+
+The package also exports `buildLabel({ commit, ref })`, which returns the label string or `null`, and `buildsDiffer(a, b)`, which is `true` only when both commits are known and different.

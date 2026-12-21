@@ -189,6 +189,10 @@
       "types": "./dist/copy-button.d.ts",
       "import": "./dist/copy-button.js"
     },
+    "./build-info": {
+      "types": "./dist/build-info.d.ts",
+      "import": "./dist/build-info.js"
+    },
     "./action-bar": {
       "types": "./dist/action-bar.d.ts",
       "import": "./dist/action-bar.js"
