@@ -194,6 +194,41 @@ describe("accountApi", () => {
     expect(accountErrorMessage(error)).toBe(UNEXPECTED_ANSWER_MESSAGE);
   });
 
+  it("knows the cockpit's 503 membership_unavailable on the names read, never 'does not know'", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url === "/v1/me/memberships"
+        ? new Response(
+            JSON.stringify({
+              scopes: [
+                {
+                  scope: "org:acme",
+                  kind: "org",
+                  org: "acme",
+                  app_ns: null,
+                  role_name: "admin",
+                },
+              ],
+            }),
+            { status: 200 },
+          )
+        : new Response(
+            JSON.stringify({ code: "membership_unavailable", error: "down" }),
+            { status: 503 },
+          ),
+    );
+    const error = await accountApi({ env: "dev", apiBase: "", fetch })
+      .memberships()
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "membership_unavailable",
+      status: 503,
+      raw: null,
+    });
+    expect(accountErrorMessage(error)).toBe(
+      "This is not available right now. Try again in a few minutes.",
+    );
+  });
+
   it("has a sentence for every code", () => {
     for (const code of [
       "reauth",

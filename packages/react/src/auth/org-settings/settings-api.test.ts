@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   orgSettingsApi,
+  type OrgSettingsApi,
   OrgSettingsError,
   orgSettingsErrorMessage,
 } from "./settings-api";
@@ -151,6 +152,59 @@ describe("orgSettingsApi", () => {
       "X-Ajna-CSRF": "c1",
     });
   });
+
+  const OUTAGE =
+    "The settings are not available right now. Try again in a few minutes.";
+  const NO_LOGOS = "Logos cannot be uploaded on this platform yet.";
+  const CALLS = {
+    me: [
+      "/v1/scopes/org%3Aacme/me?env=dev",
+      (api: OrgSettingsApi) => api.me("org:acme"),
+    ],
+    read: [
+      "/v1/scopes/org%3Aacme/settings?env=dev",
+      (api: OrgSettingsApi) => api.settings("org:acme"),
+    ],
+    save: [
+      "/v1/scopes/org%3Aacme/settings?env=dev",
+      (api: OrgSettingsApi) =>
+        api.save("org:acme", { display_name: "Acme Ltd" }, 4),
+    ],
+    "logo PUT": [
+      "/v1/scopes/org%3Aacme/settings/logo?env=dev",
+      (api: OrgSettingsApi) =>
+        api.uploadLogo(
+          "org:acme",
+          new File(["png"], "logo.png", { type: "image/png" }),
+        ),
+    ],
+  } as const;
+  const UNAVAILABLE = [
+    ["membership_unavailable", OUTAGE],
+    ["branding_unavailable", NO_LOGOS],
+    ["logo_upload_unavailable", NO_LOGOS],
+  ] as const;
+
+  it.each(
+    Object.keys(CALLS).flatMap((call) =>
+      UNAVAILABLE.map(([code, text]) => [call, code, text] as const),
+    ),
+  )(
+    "the %s knows the platform's 503 %s by name, never 'does not know'",
+    async (call, code, text) => {
+      const [url, run] = CALLS[call as keyof typeof CALLS];
+      const api = orgSettingsApi({
+        env: "dev",
+        apiBase: "",
+        fetch: routes({ [url]: [503, { code, error: "down" }] }),
+        csrf: () => "c1",
+      });
+      const error = await run(api).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code, status: 503, raw: null });
+      expect(orgSettingsErrorMessage(error)).toBe(text);
+      expect(orgSettingsErrorMessage(error)).not.toContain("does not know");
+    },
+  );
 
   it("refuses an SVG by name before asking for an upload address", async () => {
     const fetch = routes({});

@@ -162,6 +162,24 @@ describe("scopeMembersApi", () => {
     expect(scopeMembersErrorMessage(error)).toBe(text);
   });
 
+  it("knows the cockpit's 503 membership_unavailable by name, never 'does not know'", async () => {
+    const error = await scopeMembersApi({
+      env: "dev",
+      apiBase: "",
+      fetch: fakeFetch(503, { code: "membership_unavailable", error: "down" }),
+    })
+      .members("org:acme")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "membership_unavailable",
+      status: 503,
+      raw: null,
+    });
+    expect(scopeMembersErrorMessage(error)).toBe(
+      "Members and roles are not available right now. Try again in a few minutes.",
+    );
+  });
+
   it("refuses a write with no CSRF value and sends nothing", async () => {
     const fetch = fakeFetch(200, {});
     const api = scopeMembersApi({

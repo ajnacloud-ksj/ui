@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Me } from "../members/scoped/scope-contract";
 import { OrgSettingsScreen } from "./org-settings-screen";
-import { type OrgSettingsApi, OrgSettingsError } from "./settings-api";
+import {
+  orgSettingsApi,
+  type OrgSettingsApi,
+  OrgSettingsError,
+} from "./settings-api";
 import type { OrgSettings } from "./settings-contract";
 
 const SCOPE = "org:acme";
@@ -253,5 +257,71 @@ describe("the step-up banner's Sign in again action (the host's)", () => {
     await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
     const banner = screen.getByTestId("org-settings-reauth");
     expect(within(banner).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("the platform's 503 answers, through the real client", () => {
+  const ME_URL = "/v1/scopes/org%3Aacme/me?env=dev";
+  const SETTINGS_URL = "/v1/scopes/org%3Aacme/settings?env=dev";
+  const LOGO_URL = "/v1/scopes/org%3Aacme/settings/logo?env=dev";
+
+  function platform(answers: Record<string, [number, unknown]>) {
+    const fetch = vi.fn(async (url: string) => {
+      const [status, body] = answers[url] ?? [200, { entries: [] }];
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    return orgSettingsApi({ env: "dev", apiBase: "", fetch, csrf: () => "c1" });
+  }
+
+  it.each([
+    [
+      "membership_unavailable",
+      "The settings are not available right now. Try again in a few minutes.",
+    ],
+    ["branding_unavailable", "Logos cannot be uploaded on this platform yet."],
+    [
+      "logo_upload_unavailable",
+      "Logos cannot be uploaded on this platform yet.",
+    ],
+  ])(
+    "a logo upload refused with %s shows its own sentence, never 'does not know'",
+    async (code, text) => {
+      await show(
+        platform({
+          [ME_URL]: [200, ADMIN],
+          [SETTINGS_URL]: [200, SETTINGS],
+          [LOGO_URL]: [503, { code, error: "down" }],
+        }),
+      );
+      await userEvent.upload(
+        screen.getByTestId("org-settings-logo-file"),
+        new File(["png"], "logo.png", { type: "image/png" }),
+      );
+      await confirm();
+      const notice = await screen.findByTestId("org-settings-notice");
+      expect(notice.textContent).toContain(text);
+      expect(document.body.textContent).not.toContain("does not know");
+    },
+  );
+
+  it("a settings read refused with membership_unavailable says the outage, never 'does not know'", async () => {
+    await show(
+      platform({
+        [ME_URL]: [200, ADMIN],
+        [SETTINGS_URL]: [
+          503,
+          { code: "membership_unavailable", error: "down" },
+        ],
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "The settings are not available right now. Try again in a few minutes.",
+      ),
+    ).not.toBeNull();
+    expect(document.body.textContent).not.toContain("does not know");
   });
 });
