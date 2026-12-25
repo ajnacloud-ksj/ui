@@ -74,5 +74,7 @@ export const ACCOUNT_ERROR_CODES = [
   "person_session_required",
   "not_supported",
   "session_not_found",
+  // The cockpit's 503 on the membership names read (`GET /v1/scopes`): an outage.
+  "membership_unavailable",
 ] as const;
 export type AccountErrorCode = (typeof ACCOUNT_ERROR_CODES)[number];

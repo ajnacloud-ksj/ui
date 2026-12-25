@@ -30,6 +30,7 @@ const KNOWN = new Set<string>(SETTINGS_ERROR_CODES);
 
 const LOGO_TYPE_NAMES = "PNG, JPEG or WebP";
 const SVG = "image/svg+xml";
+const NO_LOGO_STORE_MESSAGE = "Logos cannot be uploaded on this platform yet.";
 
 /**
  * The reason a logo file cannot be uploaded, or null. SVG is refused by name (a script can hide
@@ -99,7 +100,11 @@ const MESSAGES: Record<
     "This page did not say which environment to use. Contact your platform team.",
   env_mismatch: "You are signed in to another environment. Sign in again here.",
   base_role_read_only: "The base roles cannot be changed.",
+  membership_unavailable:
+    "The settings are not available right now. Try again in a few minutes.",
   logo_rejected: "The platform did not accept this image. Use another one.",
+  branding_unavailable: NO_LOGO_STORE_MESSAGE,
+  logo_upload_unavailable: NO_LOGO_STORE_MESSAGE,
   logo_type_refused: `Use a ${LOGO_TYPE_NAMES} image. An SVG image is never accepted.`,
   logo_too_large: `The image is too large. Use one of at most ${LOGO_MAX_BYTES / 1024} KB.`,
   network: "The platform did not answer. Try again in a few minutes.",

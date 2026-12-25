@@ -125,6 +125,9 @@ export const SCOPE_ERROR_CODES = [
   // 403 on a gated route when the caller holds NO active grant in the scope (an app with no
   // active install, a non-member). /me never answers it: there it stays 404 not_member.
   "scope_not_open",
+  // 503 when a store the cockpit needs (memberships, directory, registry, audit) cannot answer:
+  // an outage, worth a retry, never a refusal.
+  "membership_unavailable",
 ] as const;
 export type ScopeErrorCode = (typeof SCOPE_ERROR_CODES)[number];
 

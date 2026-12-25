@@ -58,10 +58,15 @@ export interface LogoSaved {
 export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export const LOGO_MAX_BYTES = 262_144;
 
-/** The §14a codes, plus the two of the settings routes. */
+/**
+ * The §14a codes, plus those of the settings routes. `branding_unavailable` (503): this platform
+ * has no logo store; `logo_upload_unavailable` is the cockpit's earlier name for it.
+ */
 export const SETTINGS_ERROR_CODES = [
   ...SCOPE_ERROR_CODES,
   "invalid_value",
   "logo_rejected",
+  "branding_unavailable",
+  "logo_upload_unavailable",
 ] as const;
 export type SettingsErrorCode = (typeof SETTINGS_ERROR_CODES)[number];
