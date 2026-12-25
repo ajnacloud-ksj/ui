@@ -23,6 +23,8 @@ import {
 } from "./account-contract";
 
 const KNOWN = new Set<string>(ACCOUNT_ERROR_CODES);
+const UNAVAILABLE_MESSAGE =
+  "This is not available right now. Try again in a few minutes.";
 
 export type AccountClientCode = AccountErrorCode | ClientCode;
 
@@ -57,7 +59,8 @@ const MESSAGES: Record<Exclude<AccountClientCode, "unexpected">, string> = {
     "The code is not correct. Enter the code that your app shows now.",
   invalid_value: "A value is not valid. Correct it, then save again.",
   rate_limited: "Too many tries. Wait a few minutes, then try again.",
-  unavailable: "This is not available right now. Try again in a few minutes.",
+  unavailable: UNAVAILABLE_MESSAGE,
+  membership_unavailable: UNAVAILABLE_MESSAGE,
   person_session_required: "Your session ended. Sign in again.",
   not_supported:
     "Your sign-in provider manages this. Change it in your organisation's sign-in account.",

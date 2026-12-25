@@ -87,6 +87,8 @@ const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
     "This page did not say which environment to use. Contact your platform team.",
   env_mismatch: "You are signed in to another environment. Sign in again here.",
   base_role_read_only: "The base roles cannot be changed.",
+  membership_unavailable:
+    "Members and roles are not available right now. Try again in a few minutes.",
   network: "The platform did not answer. Try again in a few minutes.",
   scope_relay_unreachable:
     "The platform took too long to answer. Try again in a few minutes.",

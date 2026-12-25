@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  orgSettingsApi,
   type OrgSettingsApi,
+  orgSettingsApi,
   OrgSettingsError,
   orgSettingsErrorMessage,
 } from "./settings-api";

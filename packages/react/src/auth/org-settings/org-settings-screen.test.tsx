@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Me } from "../members/scoped/scope-contract";
 import { OrgSettingsScreen } from "./org-settings-screen";
 import {
-  orgSettingsApi,
   type OrgSettingsApi,
+  orgSettingsApi,
   OrgSettingsError,
 } from "./settings-api";
 import type { OrgSettings } from "./settings-contract";
