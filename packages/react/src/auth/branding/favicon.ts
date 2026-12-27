@@ -34,7 +34,8 @@ export function faviconLogoUrl(brand: Brand | null): string | null {
 }
 
 /**
- * Sets the tab icon to the logo. For null, and for an address that does not pass `safeLogoUrl`
+ * Sets the tab icon to the logo. It changes the FIRST `link[rel~="icon"]` of the page only:
+ * other icon links (more sizes, `apple-touch-icon`) keep the app's icon. For null, and for an address that does not pass `safeLogoUrl`
  * unchanged, it restores the app's own icon.
  */
 export function applyFavicon(

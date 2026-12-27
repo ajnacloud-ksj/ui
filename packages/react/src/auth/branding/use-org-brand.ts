@@ -25,11 +25,10 @@ export interface UseOrgBrandOptions extends Omit<
   configStatus: OrgBrandStatus;
 }
 
-export interface OrgBrand {
-  status: OrgBrandStatus;
-  /** Null unless `status` is `ready`: a failed read is never shown as the app's own brand. */
-  brand: Brand | null;
-}
+/** A brand only when `status` is `ready`: a failed read is never shown as the app's own brand. */
+export type OrgBrand =
+  | { status: "ready"; brand: Brand }
+  | { status: "loading" | "failed"; brand: null };
 
 /**
  * The brand that every place of the app reads. The rules are in brand.ts. This hook joins the
@@ -38,15 +37,14 @@ export interface OrgBrand {
  */
 export function useOrgBrand(options: UseOrgBrandOptions): OrgBrand {
   const { config, configStatus, ...rest } = options;
-  const input =
-    configStatus === "ready" ? { ...rest, config: config ?? null } : null;
+  const input = { ...rest, config: config ?? null };
+  const ready = configStatus === "ready";
   const logo = useQuery(
-    logoQuery(input ? (brandLogoSource(input)?.url ?? null) : null),
+    logoQuery(ready ? (brandLogoSource(input)?.url ?? null) : null),
   );
+  if (configStatus !== "ready") return { status: configStatus, brand: null };
   return {
-    status: configStatus,
-    brand: input
-      ? resolveBrand({ ...input, logoLoad: logoLoadState(logo.status) })
-      : null,
+    status: "ready",
+    brand: resolveBrand({ ...input, logoLoad: logoLoadState(logo.status) }),
   };
 }

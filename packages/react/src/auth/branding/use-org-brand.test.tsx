@@ -77,7 +77,7 @@ describe("useOrgBrand", () => {
       org: true,
       logoUrl: LOGO,
       logoState: "custom",
-      poweredBy: "Powered by Example App",
+      poweredBy: "Powered by Ajna",
     });
   });
 
@@ -115,12 +115,15 @@ describe("useOrgBrand", () => {
       config: { tenant_id: "acme", display_name: "Acme Works" },
       companyName: "Session Co",
       ownName: "Session Co",
+      ownWorkspaceName: "Workspace Co",
     });
     expect(result.current).toEqual({
       status: "ready",
       brand: {
         org: false,
         name: "Session Co",
+        workspaceName: "Workspace Co",
+        accountName: "Session Co",
         logoUrl: "/app-mark.png",
         logoSource: null,
         logoState: "default",
@@ -150,6 +153,24 @@ describe("useOrgBrand", () => {
       logoSource: "device",
       poweredBy: null,
     });
+  });
+
+  it("the result is a union: a brand only when ready", () => {
+    const { result } = run({ config: ACME });
+    const read = result.current;
+    // Compiles only when `brand` is not null for `ready`, and null otherwise.
+    const name: string | null =
+      read.status === "ready" ? read.brand.name : read.brand;
+    expect(name).toBe("Acme Works");
+  });
+
+  it("the host list reaches the rule: a logo on another host makes no organisation", () => {
+    const { result } = run({
+      config: ACME,
+      logoHosts: ["other.example.test"],
+    });
+    expect(result.current.brand?.org).toBe(false);
+    expect(images).toHaveLength(0);
   });
 
   it("a config that arrives later starts the logo check then", async () => {

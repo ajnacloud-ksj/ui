@@ -34,10 +34,29 @@ describe("tenantConfigUrl", () => {
     expect(tenantConfigUrl("/api", "acme")).toBe(expected);
   });
 
-  it("encodes the tenant", () => {
-    expect(tenantConfigUrl("/api", "a/b")).toBe(
-      "/api/v1/public/tenant/a%2Fb/config",
+  it.each([
+    ["a parent path", ".."],
+    ["a current path", "."],
+    ["a path", "a/b"],
+    ["an absolute address", "https://other.example.test/x"],
+    ["an encoded path", "a%2Fb"],
+    ["upper case", "Acme"],
+    ["a space", "acme works"],
+    ["an empty slug", ""],
+  ])("refuses %s as the tenant", (_name, slug) => {
+    expect(() => tenantConfigUrl("/api", slug)).toThrow(
+      "tenant config: not a tenant slug",
     );
+  });
+});
+
+describe("a tenant that is not a slug sends no request", () => {
+  it("fetchTenantConfig rejects before the fetch", async () => {
+    const fetchImpl = answer(200, ACME);
+    await expect(fetchTenantConfig("/api", "../x", fetchImpl)).rejects.toThrow(
+      "not a tenant slug",
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 
@@ -157,72 +176,58 @@ describe("prefetchTenantConfig", () => {
 });
 
 describe("tenantConfigState", () => {
+  const state = (
+    tenant: string,
+    data: typeof ACME | null | undefined,
+    isError: boolean,
+    cached: typeof ACME | null,
+  ) => tenantConfigState({ tenant, data, isError, cached });
+  const OLD = { tenant_id: "acme", display_name: "Old" };
+
   it("no tenant: ready with no config; the tab's copy is not used", () => {
-    expect(
-      tenantConfigState({
-        tenant: "",
-        data: undefined,
-        isError: false,
-        cached: ACME,
-      }),
-    ).toEqual({ status: "ready", config: null });
+    expect(state("", undefined, false, ACME)).toEqual({
+      status: "ready",
+      config: null,
+      stale: false,
+    });
   });
 
   it("an answer always wins, a 404 included", () => {
-    const other = { tenant_id: "acme", display_name: "Old" };
-    expect(
-      tenantConfigState({
-        tenant: "acme",
-        data: ACME,
-        isError: false,
-        cached: other,
-      }),
-    ).toEqual({ status: "ready", config: ACME });
-    expect(
-      tenantConfigState({
-        tenant: "acme",
-        data: null,
-        isError: false,
-        cached: other,
-      }),
-    ).toEqual({ status: "ready", config: null });
+    expect(state("acme", ACME, false, OLD)).toEqual({
+      status: "ready",
+      config: ACME,
+      stale: false,
+    });
+    expect(state("acme", null, false, OLD)).toEqual({
+      status: "ready",
+      config: null,
+      stale: false,
+    });
   });
 
   it("no answer yet: the tab's copy, else loading", () => {
-    expect(
-      tenantConfigState({
-        tenant: "acme",
-        data: undefined,
-        isError: false,
-        cached: ACME,
-      }),
-    ).toEqual({ status: "ready", config: ACME });
-    expect(
-      tenantConfigState({
-        tenant: "acme",
-        data: undefined,
-        isError: false,
-        cached: null,
-      }),
-    ).toEqual({ status: "loading", config: null });
+    expect(state("acme", undefined, false, ACME)).toEqual({
+      status: "ready",
+      config: ACME,
+      stale: false,
+    });
+    expect(state("acme", undefined, false, null)).toEqual({
+      status: "loading",
+      config: null,
+      stale: false,
+    });
   });
 
-  it("a failed read: the tab's copy, else the failed state", () => {
-    expect(
-      tenantConfigState({
-        tenant: "acme",
-        data: undefined,
-        isError: true,
-        cached: ACME,
-      }),
-    ).toEqual({ status: "ready", config: ACME });
-    expect(
-      tenantConfigState({
-        tenant: "acme",
-        data: undefined,
-        isError: true,
-        cached: null,
-      }),
-    ).toEqual({ status: "failed", config: null });
+  it("a failed read: the tab's copy, marked stale; else the failed state", () => {
+    expect(state("acme", undefined, true, ACME)).toEqual({
+      status: "ready",
+      config: ACME,
+      stale: true,
+    });
+    expect(state("acme", undefined, true, null)).toEqual({
+      status: "failed",
+      config: null,
+      stale: false,
+    });
   });
 });

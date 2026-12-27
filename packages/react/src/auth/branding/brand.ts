@@ -8,24 +8,21 @@
  * host or a colour: the app supplies its own name and mark.
  */
 
+import {
+  checkLogoUrl,
+  LOGO_URL_MAX_LENGTH,
+  type LogoUrlRefusal,
+  safeLogoUrl,
+} from "../shared/logo-url";
+import { POWERED_BY_LINE } from "../shared/powered-by";
+
+export { LOGO_URL_MAX_LENGTH, POWERED_BY_LINE, safeLogoUrl };
+
 /** The logo is on another host: the request names no page of the app. */
 export const LOGO_REFERRER_POLICY = "no-referrer";
 
 /** How long the logo's load check waits for the host before the logo counts as failed. */
 export const LOGO_LOAD_TIMEOUT_MS = 10_000;
-
-/** A longer logo address is refused. */
-export const LOGO_URL_MAX_LENGTH = 2048;
-
-/** The first words of the line that credits the app next to an organisation's brand. */
-export const POWERED_BY_PREFIX = "Powered by";
-
-const LOGO_URL_PREFIX = /^https:\/\/[^/?#]/i;
-const LOGO_PROTOCOL = "https:";
-const AUTHORITY_START = "https://".length;
-const AUTHORITY_END = /[/?#]/;
-const LAST_CONTROL_CODE = 0x1f;
-const DELETE_CODE = 0x7f;
 
 /** How far the logo's load check is: only a logo that loaded is rendered. */
 export type LogoLoad = "loading" | "loaded" | "failed";
@@ -79,6 +76,16 @@ export interface ResolveBrandInput {
    * the device's saved name, then the app's name.
    */
   ownName?: string | null;
+  /** The workspace name with NO platform logo, by the app's own rule. Without it: the name. */
+  ownWorkspaceName?: string | null;
+  /** The account menu's name with NO platform logo. Without it: the name. */
+  ownAccountName?: string | null;
+  /**
+   * The hosts that the PLATFORM logo may be on, by exact match. Without it, the host is not
+   * limited. It does not apply to a logo saved on the device (the person chose that address)
+   * or to the app's own image.
+   */
+  logoHosts?: readonly string[];
   /** The load check of the logo that `brandLogoSource` names. */
   logoLoad: LogoLoad;
 }
@@ -88,12 +95,20 @@ export interface Brand {
   org: boolean;
   /** The organisation's name, or the app's no-logo name. */
   name: string;
+  /** The workspace: page titles and breadcrumbs. The organisation's name with `org`. */
+  workspaceName: string;
+  /** The account menu's second line. The organisation's name with `org`. */
+  accountName: string;
   /** The image to render; null with no image, while a logo loads, and after an org logo failed. */
   logoUrl: string | null;
   /** Who supplied the checked logo; null when the app shows its own mark by rule. */
   logoSource: LogoSource | null;
   logoState: BrandLogoState;
-  /** The text line next to an organisation's brand; null without one. */
+  /**
+   * The platform's line (`POWERED_BY_LINE`) for the app's screens, with an organisation's
+   * brand; null without one. What a printed or exported document shows is the app's own
+   * decision: the module has no rule for it.
+   */
   poweredBy: string | null;
 }
 
@@ -101,53 +116,51 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function hasUnsafeCharacter(candidate: string): boolean {
-  if (/\s/.test(candidate) || candidate.includes("\\")) return true;
-  return [...candidate].some((character) => {
-    const code = character.charCodeAt(0);
-    return code <= LAST_CONTROL_CODE || code === DELETE_CODE;
-  });
+/** The first value that is text with content, trimmed; null when there is none. */
+export function firstText(...values: unknown[]): string | null {
+  for (const value of values) {
+    const found = text(value);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** A tenant slug as words ("acme-works" gives "Acme Works"); null for no slug. */
+export function slugTitle(slug: string | null | undefined): string | null {
+  const words = text(slug).split(/[-_]+/).filter(Boolean);
+  if (words.length === 0) return null;
+  return words
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/** How many refused values the warning remembers, so a page never warns without end. */
+const MAX_WARNED_VALUES = 100;
+const warnedValues = new Set<unknown>();
+
+/** One line per refused value, with the reason only: never a part of the address. */
+function warnRefusedLogo(value: unknown, refusal: LogoUrlRefusal): void {
+  if (warnedValues.has(value) || warnedValues.size >= MAX_WARNED_VALUES) return;
+  warnedValues.add(value);
+  console.warn(
+    `branding: the organisation's logo is not shown (reason: ${refusal}). The app's own brand is shown.`,
+  );
 }
 
 /**
- * The PARSED form of an absolute `https://host/...` address, or null.
- *
- * The written `https://` and a host are required: `https:evil` and `https:/api/v1/x` parse as
- * https addresses, but a browser resolves that raw text against the page (a same-origin request
- * with the session cookie). An address with a username, a password, an `@` before the path, a
- * backslash, white space or a control character is refused, and so is one longer than
- * `LOGO_URL_MAX_LENGTH`. The parsed `href` is returned, never the raw text, so the address that
- * was checked is the address that is rendered.
+ * The organisation's logo in the platform's config answer, when it passes `safeLogoUrl` (and,
+ * with `logoHosts`, is on one of those hosts). A logo that is there but is refused gives one
+ * console warning.
  */
-export function safeLogoUrl(value: unknown): string | null {
-  // Not trimmed: the text must START with `https://`, and white space anywhere is refused.
-  const candidate = typeof value === "string" ? value : "";
-  if (!candidate || candidate.length > LOGO_URL_MAX_LENGTH) return null;
-  if (hasUnsafeCharacter(candidate) || !LOGO_URL_PREFIX.test(candidate)) {
-    return null;
-  }
-  const authority = candidate.slice(AUTHORITY_START).split(AUTHORITY_END)[0];
-  if (authority.includes("@")) return null;
-  try {
-    const url = new URL(candidate);
-    if (
-      url.protocol !== LOGO_PROTOCOL ||
-      !url.hostname ||
-      url.username ||
-      url.password ||
-      url.href.length > LOGO_URL_MAX_LENGTH
-    ) {
-      return null;
-    }
-    return url.href;
-  } catch {
-    return null;
-  }
-}
-
-/** The organisation's logo in the platform's config answer, when it passes `safeLogoUrl`. */
-export function orgLogoUrl(config: TenantBrandConfig | null): string | null {
-  return safeLogoUrl(config?.logo_url);
+export function orgLogoUrl(
+  config: TenantBrandConfig | null,
+  logoHosts?: readonly string[],
+): string | null {
+  const value = config?.logo_url;
+  if (value === undefined || value === null || value === "") return null;
+  const check = checkLogoUrl(value, { hosts: logoHosts });
+  if (check.refusal) warnRefusedLogo(value, check.refusal);
+  return check.url;
 }
 
 export interface BrandLogoSource {
@@ -160,17 +173,12 @@ export interface BrandLogoSource {
  * Each one must pass `safeLogoUrl`. Null: there is no logo to check.
  */
 export function brandLogoSource(
-  input: Pick<ResolveBrandInput, "config" | "device">,
+  input: Pick<ResolveBrandInput, "config" | "device" | "logoHosts">,
 ): BrandLogoSource | null {
-  const platform = orgLogoUrl(input.config);
+  const platform = orgLogoUrl(input.config, input.logoHosts);
   if (platform) return { url: platform, source: "platform" };
   const device = safeLogoUrl(input.device?.logoUrl);
   return device ? { url: device, source: "device" } : null;
-}
-
-/** `Powered by <app name>`: plain text, shown next to an organisation's brand. */
-export function poweredByLine(appName: string): string {
-  return `${POWERED_BY_PREFIX} ${appName}`;
 }
 
 const LOGO_STATES: Readonly<Record<LogoLoad, BrandLogoState>> = {
@@ -188,24 +196,31 @@ export function resolveBrand(input: ResolveBrandInput): Brand {
   const logo = brandLogoSource(input);
   const loaded = logo && logoLoad === "loaded" ? logo.url : null;
   if (logo?.source === "platform") {
+    const name =
+      firstText(
+        config?.display_name,
+        input.companyName,
+        config?.tenant_id,
+        input.tenant,
+      ) ?? app.name;
     return {
       org: true,
-      name:
-        text(config?.display_name) ||
-        text(input.companyName) ||
-        text(config?.tenant_id) ||
-        text(input.tenant) ||
-        app.name,
+      name,
+      workspaceName: name,
+      accountName: name,
       logoUrl: loaded,
       logoSource: "platform",
       logoState: LOGO_STATES[logoLoad],
-      poweredBy: poweredByLine(app.name),
+      poweredBy: POWERED_BY_LINE,
     };
   }
   const ownLogoUrl = text(app.logoUrl) || null;
+  const name = firstText(input.ownName, input.device?.name) ?? app.name;
   const own = {
     org: false,
-    name: text(input.ownName) || text(input.device?.name) || app.name,
+    name,
+    workspaceName: text(input.ownWorkspaceName) || name,
+    accountName: text(input.ownAccountName) || name,
     poweredBy: null,
   };
   if (!logo) {
@@ -238,7 +253,7 @@ export function logoMark(brand: Brand, brokenUrl: string | null): LogoMark {
 
 export type CachedBrandNameInput = Pick<
   ResolveBrandInput,
-  "app" | "config" | "companyName" | "tenant" | "ownName"
+  "app" | "config" | "companyName" | "tenant" | "ownName" | "logoHosts"
 >;
 
 /**

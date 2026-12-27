@@ -76,6 +76,25 @@ describe("applyFavicon", () => {
     },
   );
 
+  it("changes the FIRST icon link only; the other icon links stay", () => {
+    document.head.innerHTML =
+      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' +
+      '<link rel="icon" sizes="32x32" href="/favicon-32.png">' +
+      '<link rel="apple-touch-icon" href="/apple-touch-icon.png">';
+    const links = () =>
+      [...document.head.querySelectorAll("link")].map((link) =>
+        link.getAttribute("href"),
+      );
+    applyFavicon(LOGO, APP_ICON);
+    expect(links()).toEqual([LOGO, "/favicon-32.png", "/apple-touch-icon.png"]);
+    applyFavicon(null, APP_ICON);
+    expect(links()).toEqual([
+      "/favicon.svg",
+      "/favicon-32.png",
+      "/apple-touch-icon.png",
+    ]);
+  });
+
   it("adds the icon link when the page has none", () => {
     document.head.innerHTML = "";
     applyFavicon(LOGO, { href: "/favicon.ico" });

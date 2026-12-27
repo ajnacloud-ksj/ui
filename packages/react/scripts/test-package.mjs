@@ -8,6 +8,7 @@ import {
   realpath,
   rm,
   symlink,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -233,6 +234,25 @@ try {
       temporary,
     );
   }
+  // An app WITHOUT the optional peer @tanstack/react-query: every other entry still imports,
+  // and only ./branding needs it. (The temporary folder has no node_modules above it.)
+  const QUERY_PEER = "@tanstack/react-query";
+  const QUERY_ENTRY = "@ajnacloud/ui/branding";
+  await unlink(join(temporary, "node_modules", QUERY_PEER));
+  await writeFile(
+    join(temporary, "consumer-no-query.mjs"),
+    [
+      ...specifiers
+        .filter((specifier) => specifier !== QUERY_ENTRY)
+        .map((specifier) => `await import(${JSON.stringify(specifier)});`),
+      `const refusal = await import(${JSON.stringify(QUERY_ENTRY)}).then(() => null, (error) => error);`,
+      `if (refusal?.code !== "ERR_MODULE_NOT_FOUND" || !String(refusal.message).includes(${JSON.stringify(QUERY_PEER)})) {`,
+      `  throw new Error("expected ${QUERY_ENTRY} alone to need ${QUERY_PEER}: " + String(refusal));`,
+      "}",
+    ].join("\n"),
+  );
+  run(process.execPath, [join(temporary, "consumer-no-query.mjs")]);
+
   run("pnpm", ["exec", "publint", "--strict", archive]);
   run("pnpm", [
     "exec",

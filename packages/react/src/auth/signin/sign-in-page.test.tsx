@@ -147,14 +147,15 @@ describe("password step", () => {
 });
 
 describe("branding", () => {
-  it("shows the org, the app, the org slug and the Ajna mark that branding cannot change", () => {
+  it("shows the org, the app and the platform line that branding cannot change", () => {
     renderPage();
     expect(screen.getByTestId("signin-org").textContent).toBe(
       "Organisation: Acme",
     );
     expect(screen.getByText("Plant Manager")).toBeTruthy();
-    expect(screen.getByTestId("signin-secured").textContent).toContain(
-      "Secured by Ajna · acme",
+    // The platform's one footer line, with no org slug after it.
+    expect(screen.getByTestId("signin-secured").textContent).toBe(
+      "Powered by Ajna",
     );
   });
 

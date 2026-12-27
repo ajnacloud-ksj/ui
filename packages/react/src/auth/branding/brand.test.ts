@@ -1,17 +1,17 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type AppBrand,
   brandLogoSource,
   cachedBrandName,
-  LOGO_URL_MAX_LENGTH,
+  firstText,
   logoMark,
   orgLogoUrl,
-  POWERED_BY_PREFIX,
-  poweredByLine,
+  POWERED_BY_LINE,
   resolveBrand,
   safeLogoUrl,
+  slugTitle,
 } from "./brand";
 
 const LOGO =
@@ -21,68 +21,67 @@ const APP: AppBrand = { name: "Example App", logoUrl: "/app-mark.png" };
 const ICON_APP: AppBrand = { name: "Example App" };
 const ACME = { tenant_id: "acme", display_name: "Acme Works", logo_url: LOGO };
 
-describe("safeLogoUrl", () => {
-  it("accepts an absolute https address", () => {
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("safeLogoUrl (the library's one rule, shared/logo-url.ts)", () => {
+  it("is the shared rule", () => {
     expect(safeLogoUrl(LOGO)).toBe(LOGO);
-  });
-
-  it("returns the PARSED address, never the raw text", () => {
-    expect(safeLogoUrl("HTTPS://Branding.Example.TEST:443/Logo.png")).toBe(
-      "https://branding.example.test/Logo.png",
-    );
-  });
-
-  it("accepts an address of exactly the length limit", () => {
-    const longest = LOGO.padEnd(LOGO_URL_MAX_LENGTH, "a");
-    expect(LOGO_URL_MAX_LENGTH).toBe(2048);
-    expect(safeLogoUrl(longest)).toBe(longest);
-  });
-
-  it.each([
-    ["http", "http://branding.example.test/logo.png"],
-    ["https with no host slashes (resolves against the page)", "https:evil"],
-    ["https with one slash (a same-origin path)", "https:/api/v1/x"],
-    ["https with three slashes", "https:///branding.example.test/l.png"],
-    ["https with no host", "https://"],
-    ["https with a path only", "https:///"],
-    ["backslashes in place of the slashes", "https:\\\\h.test\\l.png"],
-    ["one backslash after the scheme", "https:/\\h.test/l.png"],
-    ["a backslash in the path", "https://h.test\\l.png"],
-    ["a username and password", "https://u:p@h.test/l.png"],
-    ["a username", "https://u@h.test/l.png"],
-    ["an empty userinfo", "https://@h.test/l.png"],
-    ["an empty username and password", "https://:@h.test/l.png"],
-    ["a space before the address", ` ${LOGO}`],
-    ["a space after the address", `${LOGO} `],
-    ["a line break after the address", `${LOGO}\n`],
-    ["a space in the host", "https://h .test/l.png"],
-    ["a space in the path", "https://h.test/a b.png"],
-    ["a tab in the host", "https://h\t.test/l.png"],
-    ["a line break in the address", "https://h.test/l\n.png"],
-    ["a control character", "https://h.test/l\u0000.png"],
-    ["an over-long address", LOGO.padEnd(LOGO_URL_MAX_LENGTH + 1, "a")],
-    ["a relative path", "/acme.png"],
-    ["a protocol-relative address", "//branding.example.test/logo.png"],
-    ["javascript", "javascript:alert(1)"],
-    ["a data address", "data:image/svg+xml;base64,AAAA"],
-    ["a blob address", "blob:https://branding.example.test/1"],
-    ["text that is not an address", "not a url"],
-    ["an empty string", ""],
-    ["a number", 7],
-    ["an object", { href: LOGO }],
-    ["null", null],
-    ["undefined", undefined],
-  ])("refuses %s", (_name, value) => {
-    expect(safeLogoUrl(value)).toBeNull();
+    expect(safeLogoUrl("https:/api/v1/x")).toBeNull();
+    expect(safeLogoUrl(` ${LOGO}`)).toBeNull();
   });
 });
 
 describe("orgLogoUrl", () => {
   it("is the config's https logo, or null", () => {
     expect(orgLogoUrl(ACME)).toBe(LOGO);
-    expect(orgLogoUrl({ ...ACME, logo_url: "http://x.test/l.png" })).toBeNull();
     expect(orgLogoUrl({ tenant_id: "acme" })).toBeNull();
     expect(orgLogoUrl(null)).toBeNull();
+  });
+
+  it("with a host list, only a listed host passes", () => {
+    expect(orgLogoUrl(ACME, ["branding.example.test"])).toBe(LOGO);
+    expect(orgLogoUrl(ACME, ["other.example.test"])).toBeNull();
+  });
+});
+
+describe("a refused platform logo is not silent", () => {
+  it("warns ONE time for a value, with the reason and never the address", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const config = {
+      tenant_id: "acme",
+      logo_url: "http://warn-once.example.test/secret-path.png?token=abc",
+    };
+    orgLogoUrl(config);
+    resolveBrand({ app: APP, config, logoLoad: "loaded" });
+    brandLogoSource({ config });
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain("not_https");
+    expect(line).not.toContain("warn-once");
+    expect(line).not.toContain("secret-path");
+    expect(line).not.toContain("token");
+  });
+
+  it("names a host that is not listed by the reason only", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    orgLogoUrl({ logo_url: "https://unlisted-warn.example.test/l.png" }, [
+      "branding.example.test",
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("host_not_listed");
+    expect(String(warn.mock.calls[0][0])).not.toContain("unlisted-warn");
+  });
+
+  it("does not warn for no logo, or for a logo that passes", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    orgLogoUrl(ACME);
+    orgLogoUrl({ tenant_id: "acme" });
+    orgLogoUrl({ tenant_id: "acme", logo_url: "" });
+    orgLogoUrl({ tenant_id: "acme", logo_url: null });
+    orgLogoUrl(null);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -105,24 +104,44 @@ describe("brandLogoSource", () => {
     ).toBeNull();
     expect(brandLogoSource({ config: null })).toBeNull();
   });
+
+  it("the host list limits the PLATFORM logo only", () => {
+    const logoHosts = ["branding.example.test"];
+    expect(brandLogoSource({ config: ACME, logoHosts, device: null })).toEqual({
+      url: LOGO,
+      source: "platform",
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      brandLogoSource({
+        config: { ...ACME, logo_url: "https://elsewhere.example.test/l.png" },
+        logoHosts,
+        device: { logoUrl: DEVICE_LOGO },
+      }),
+    ).toEqual({ url: DEVICE_LOGO, source: "device" });
+  });
 });
 
 describe("resolveBrand: the organisation's brand", () => {
-  it("a platform logo that loaded: the logo, the name and the Powered-by line", () => {
+  it("a platform logo that loaded: the logo, the names and the Powered-by line", () => {
     expect(
       resolveBrand({
         app: APP,
         config: ACME,
         companyName: "Session Company",
+        ownWorkspaceName: "Own Workspace",
+        ownAccountName: "Own Account",
         logoLoad: "loaded",
       }),
     ).toEqual({
       org: true,
       name: "Acme Works",
+      workspaceName: "Acme Works",
+      accountName: "Acme Works",
       logoUrl: LOGO,
       logoSource: "platform",
       logoState: "custom",
-      poweredBy: "Powered by Example App",
+      poweredBy: "Powered by Ajna",
     });
   });
 
@@ -145,7 +164,7 @@ describe("resolveBrand: the organisation's brand", () => {
       name: "Acme Works",
       logoUrl: null,
       logoState: "failed",
-      poweredBy: "Powered by Example App",
+      poweredBy: "Powered by Ajna",
     });
   });
 
@@ -169,16 +188,51 @@ describe("resolveBrand: the organisation's brand", () => {
     expect(name({ ...logoOnly, display_name: 7 }, null)).toBe("acme");
   });
 
-  it("the app's no-logo name is never used for an organisation", () => {
+  it("no name at all: the app's name, with the platform's line", () => {
+    expect(
+      resolveBrand({
+        app: APP,
+        config: { logo_url: LOGO },
+        logoLoad: "loaded",
+      }),
+    ).toMatchObject({
+      org: true,
+      name: "Example App",
+      logoUrl: LOGO,
+      poweredBy: "Powered by Ajna",
+    });
+  });
+
+  it("the app's no-logo names are never used for an organisation", () => {
     expect(
       resolveBrand({
         app: APP,
         config: ACME,
         ownName: "Own Name",
+        ownWorkspaceName: "Own Workspace",
+        ownAccountName: "Own Account",
         device: { name: "Device Name", logoUrl: DEVICE_LOGO },
         logoLoad: "loaded",
       }),
-    ).toMatchObject({ org: true, name: "Acme Works", logoUrl: LOGO });
+    ).toMatchObject({
+      org: true,
+      name: "Acme Works",
+      workspaceName: "Acme Works",
+      accountName: "Acme Works",
+      logoUrl: LOGO,
+    });
+  });
+
+  it("a platform logo on a host that is not listed makes no organisation", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      resolveBrand({
+        app: APP,
+        config: ACME,
+        logoHosts: ["other.example.test"],
+        logoLoad: "loaded",
+      }),
+    ).toMatchObject({ org: false, name: "Example App", poweredBy: null });
   });
 });
 
@@ -191,6 +245,8 @@ describe("resolveBrand: no platform logo", () => {
     ).toEqual({
       org: false,
       name: "Example App",
+      workspaceName: "Example App",
+      accountName: "Example App",
       logoUrl: "/app-mark.png",
       logoSource: null,
       logoState: "default",
@@ -213,7 +269,13 @@ describe("resolveBrand: no platform logo", () => {
         ownName: "Acme Works",
         logoLoad: "loaded",
       }),
-    ).toMatchObject({ org: false, name: "Acme Works", poweredBy: null });
+    ).toMatchObject({
+      org: false,
+      name: "Acme Works",
+      workspaceName: "Acme Works",
+      accountName: "Acme Works",
+      poweredBy: null,
+    });
     expect(
       resolveBrand({
         app: APP,
@@ -232,12 +294,42 @@ describe("resolveBrand: no platform logo", () => {
     ).toBe("Saved Name");
   });
 
+  it("the workspace and account names are the app's own inputs", () => {
+    expect(
+      resolveBrand({
+        app: APP,
+        config: noLogo,
+        ownWorkspaceName: " Session Co ",
+        ownAccountName: "Account Co",
+        logoLoad: "loaded",
+      }),
+    ).toMatchObject({
+      org: false,
+      name: "Example App",
+      workspaceName: "Session Co",
+      accountName: "Account Co",
+    });
+    expect(
+      resolveBrand({
+        app: APP,
+        config: noLogo,
+        ownWorkspaceName: null,
+        ownAccountName: " ",
+        logoLoad: "loaded",
+      }),
+    ).toMatchObject({
+      workspaceName: "Example App",
+      accountName: "Example App",
+    });
+  });
+
   it.each([
     "http://branding.example.test/logo.png",
     "/acme.png",
     "https:/api/v1/x",
     "javascript:alert(1)",
   ])("a platform logo that fails the rule (%s) is ignored", (logo_url) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const brand = resolveBrand({
       app: APP,
       config: { ...ACME, logo_url },
@@ -268,6 +360,7 @@ describe("resolveBrand: no platform logo", () => {
         app: APP,
         config: null,
         device: { logoUrl: DEVICE_LOGO },
+        logoHosts: ["branding.example.test"],
         logoLoad: "loaded",
       }),
     ).toMatchObject({
@@ -364,10 +457,29 @@ describe("logoMark", () => {
   });
 });
 
-describe("the Powered-by parts", () => {
-  it("gives the prefix and the plain line", () => {
-    expect(POWERED_BY_PREFIX).toBe("Powered by");
-    expect(poweredByLine("Example App")).toBe("Powered by Example App");
+describe("the text helpers", () => {
+  it("the Powered-by line is ONE platform text, with no app name in it", () => {
+    expect(POWERED_BY_LINE).toBe("Powered by Ajna");
+    for (const name of ["Example App", "Another App"]) {
+      expect(
+        resolveBrand({ app: { name }, config: ACME, logoLoad: "loaded" })
+          .poweredBy,
+      ).toBe(POWERED_BY_LINE);
+    }
+  });
+
+  it("firstText is the first value with text, trimmed, or null", () => {
+    expect(firstText(null, "  ", 7, " Session Co ", "Later")).toBe(
+      "Session Co",
+    );
+    expect(firstText(undefined, "")).toBeNull();
+    expect(firstText()).toBeNull();
+  });
+
+  it("slugTitle writes a tenant slug as words", () => {
+    expect(slugTitle("acme-works_north")).toBe("Acme Works North");
+    expect(slugTitle("")).toBeNull();
+    expect(slugTitle(null)).toBeNull();
   });
 });
 

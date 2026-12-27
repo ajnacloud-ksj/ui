@@ -1,5 +1,6 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
+import { ORG_SLUG } from "../shared/org-slug";
 import type { TenantBrandConfig } from "./brand";
 import type { OrgBrandStatus } from "./use-org-brand";
 
@@ -29,8 +30,12 @@ export const tenantConfigKeys = {
   detail: (slug: string) => ["tenant-config", slug] as const,
 };
 
-/** The public tenant config address, with one `/v1` for either form of the API base. */
+/**
+ * The public tenant config address, with one `/v1` for either form of the API base. A tenant
+ * that is not a slug (`..`, a path, an address) is refused: it throws, and no request is sent.
+ */
 export function tenantConfigUrl(apiBase: string, slug: string): string {
+  if (!ORG_SLUG.test(slug)) throw new Error("tenant config: not a tenant slug");
   const root = apiBase.replace(/\/+$/, "").replace(/\/v1$/, "");
   return `${root}/v1/public/tenant/${encodeURIComponent(slug)}/config`;
 }
@@ -137,6 +142,8 @@ export interface TenantConfigStateInput<T extends TenantBrandConfig> {
 export interface TenantConfigState<T extends TenantBrandConfig> {
   status: OrgBrandStatus;
   config: T | null;
+  /** True when `config` is the tab's copy, served after a FAILED read. */
+  stale: boolean;
 }
 
 /**
@@ -148,8 +155,9 @@ export function tenantConfigState<T extends TenantBrandConfig>(
   input: TenantConfigStateInput<T>,
 ): TenantConfigState<T> {
   const { tenant, data, isError, cached } = input;
-  if (!tenant) return { status: "ready", config: null };
-  if (data !== undefined) return { status: "ready", config: data };
-  if (cached) return { status: "ready", config: cached };
-  return { status: isError ? "failed" : "loading", config: null };
+  if (!tenant) return { status: "ready", config: null, stale: false };
+  if (data !== undefined)
+    return { status: "ready", config: data, stale: false };
+  if (cached) return { status: "ready", config: cached, stale: isError };
+  return { status: isError ? "failed" : "loading", config: null, stale: false };
 }

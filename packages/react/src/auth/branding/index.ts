@@ -7,16 +7,18 @@
 export {
   brandLogoSource,
   cachedBrandName,
+  firstText,
   LOGO_LOAD_TIMEOUT_MS,
   LOGO_REFERRER_POLICY,
   LOGO_URL_MAX_LENGTH,
   logoMark,
   orgLogoUrl,
-  POWERED_BY_PREFIX,
-  poweredByLine,
+  POWERED_BY_LINE,
   resolveBrand,
   safeLogoUrl,
+  slugTitle,
 } from "./brand";
+export type { LogoUrlOptions, LogoUrlRefusal } from "../shared/logo-url";
 export type {
   AppBrand,
   Brand,

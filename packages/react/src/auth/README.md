@@ -227,12 +227,20 @@ function SidebarBrand({ tenant }: { tenant: string }) {
 
 The rules:
 
-- **Only a platform logo makes an organisation brand.** `brand.org` is true only when the tenant config answer (`GET /v1/public/tenant/{slug}/config`) has a `logo_url` that passes `safeLogoUrl`. The name is the trimmed `display_name`. Without it, the name is the session's company name, and without that, the tenant id. `brand.poweredBy` is `Powered by <app name>`.
-- **With no platform logo, the brand is the app's own.** `brand.org` is false and `brand.poweredBy` is null. The name is `ownName`, which the app calculates by its own rule. Without `ownName`, the name is the device's saved name, then the app's name.
+- **Only a platform logo makes an organisation brand.** `brand.org` is true only when the tenant config answer (`GET /v1/public/tenant/{slug}/config`) has a `logo_url` that passes `safeLogoUrl`. The name is the trimmed `display_name`. Without it, the name is the session's company name, and without that, the tenant id. `brand.poweredBy` is the platform's line, `Powered by Ajna` (`POWERED_BY_LINE`). If the organisation has no name at all, the name is the app's name.
+- **With no platform logo, the brand is the app's own.** `brand.org` is false and `brand.poweredBy` is null. The name is `ownName`, which the app calculates by its own rule. Without `ownName`, the name is the device's saved name, then the app's name. `brand.workspaceName` and `brand.accountName` are the organisation's name for an organisation brand. With no platform logo, they are `ownWorkspaceName` and `ownAccountName`, or the name. `firstText(...values)` and `slugTitle(slug)` help an app to write these inputs in one line.
 - **A logo saved on the device is shown, but it never makes an organisation.** Pass it as `device: { name, logoUrl }`. It must pass `safeLogoUrl` and the load check. If it fails, the app's own mark is shown.
-- **`safeLogoUrl(value)` accepts only a written `https://` address with a host.** It returns the parsed address, or null. It refuses a username or password, an `@` before the path, a backslash, white space, a control character, and an address longer than 2,048 characters (`LOGO_URL_MAX_LENGTH`). It also refuses `https:evil`, `https:/path`, `http:`, `data:`, `blob:`, `javascript:`, relative addresses and values that are not strings. The rule does not limit the host: an https address on any host passes, the page's own host included. The platform must supply only logo addresses that it made.
+- **`safeLogoUrl(value, options?)` is the library's one rule for a logo address** (`shared/logo-url.ts`). The sign-in page uses the same rule. It accepts only a written `https://` address with a host, and it returns the parsed address, or null.
+  - It refuses a username or password, an `@` before the path, a backslash, a control character, and an address longer than 2,048 characters (`LOGO_URL_MAX_LENGTH`).
+  - It refuses white space in every position, outer white space too. It does not trim: the platform writes addresses that it validated.
+  - It refuses `https:evil`, `https:/path`, `http:`, `data:`, `blob:`, `javascript:`, relative addresses and values that are not strings.
+  - It always refuses the page's own host. A request to that host has the session cookies. `options.pageHost` replaces `location.hostname` (for a test or a server render).
+  - With `options.hosts`, it accepts only those hosts, by exact match. Without `hosts`, it does not limit the host.
+- **`logoHosts` limits the platform logo to a list of hosts.** Pass it to `useOrgBrand` or `resolveBrand`. It does not apply to a logo saved on the device, because the person selected that address. It does not apply to the app's own image.
+- **A refused platform logo is not silent.** One console warning gives the reason (`not_https`, `own_host`, `host_not_listed` and others). It never gives the address. The app's own brand is shown.
 - **The page loads the logo one time before it shows the logo** (`logoQuery`). The request sends no referrer. A host that does not answer in 10 seconds (`LOGO_LOAD_TIMEOUT_MS`) counts as a failure. A failed load is final for the page: it does not run again when a second reader mounts. One console warning names the failure.
-- **A failed read of the config is the `failed` state.** `useOrgBrand` gives `brand: null` for `loading` and `failed`. It never gives the app's own brand for a failed read. The page shows an error with a retry action.
+- **A failed read of the config is the `failed` state.** `useOrgBrand` gives `{ status: "ready", brand }` or `{ status: "loading" | "failed", brand: null }`. It never gives the app's own brand for a failed read. The page shows an error with a retry action.
+- **While `brand` is null, the page title shows the app's own name only** (`app.name`, from the app's constant). It does not show a workspace or an organisation name. When the status is `ready`, the title uses `brand.workspaceName`.
 
 The parts:
 
@@ -242,10 +250,10 @@ The parts:
 - `BrandLogo` shows `fallback` (the app's own mark, an icon for example) when there is no organisation logo. `plate` puts the image on a light plate for a dark surface. Pass `alt=""` when the name is visible next to the logo.
 - `brand.logoState` is `default`, `custom`, `loading` or `failed`, for display text.
 - `cachedBrandName({ app, config, tenant })` gives the name for a place with no query provider (a crash screen). It sends nothing.
-- `POWERED_BY_PREFIX` and `poweredByLine(appName)` give the parts of the Powered-by line, so an app can compose its own footer text.
+- `POWERED_BY_LINE` is the one text of the footer line, for the sign-in page and for the screens of every app. The line is the platform's: an app does not change it and gives no name for it. What a printed or exported document shows is each app's own decision; the module has no rule for it.
 - `countsForProgress` is the predicate for `useIsFetching({ predicate: countsForProgress })`. The logo query has `meta: { handlesOwnProgress: true }`, so the app's progress indicator leaves it out.
-- `tenantConfigQuery(slug, fetcher)` and `prefetchTenantConfig(client, slug, fetcher)` give one shared read of the tenant config. `fetchTenantConfig(apiBase, slug)` is a fetcher with one rule. A 404 gives null (no config). Every other failure throws, so the query reads again (`TENANT_CONFIG_RETRIES`) and then is in its error state. `tenantConfigState()` changes the query's result into the inputs of `useOrgBrand`.
-- `useBrandFavicon(brand, appIcon)` is opt-in. It sets the tab icon to the logo only after the logo passed `safeLogoUrl` and loaded. In every other case it restores the app's own icon (`appIcon`).
+- `tenantConfigQuery(slug, fetcher)` and `prefetchTenantConfig(client, slug, fetcher)` give one shared read of the tenant config. `fetchTenantConfig(apiBase, slug)` is a fetcher with one rule. A 404 gives null (no config). Every other failure throws, so the query reads again (`TENANT_CONFIG_RETRIES`) and then is in its error state. `tenantConfigState()` changes the query's result into the inputs of `useOrgBrand`. Its `stale` flag is true when it gives the tab's copy after a failed read. `tenantConfigUrl` refuses a tenant that is not a slug (`..`, a path, an address): it throws and sends no request.
+- `useBrandFavicon(brand, appIcon)` is opt-in. It sets the tab icon to the logo only after the logo passed `safeLogoUrl` and loaded. In every other case it restores the app's own icon (`appIcon`). It changes only the first `link[rel~="icon"]` of the page. Other icon links (more sizes, `apple-touch-icon`) keep the app's icon.
 
 The app's own image (`app.logoUrl`) is an asset of the app. It does not go through `safeLogoUrl` or the load check.
 
