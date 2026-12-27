@@ -19,6 +19,7 @@ const AUTH_ENTRIES = new Set([
   "people",
   "domains",
   "capabilities",
+  "branding",
 ]);
 const entry = Object.fromEntries(
   Object.keys(manifest.exports)

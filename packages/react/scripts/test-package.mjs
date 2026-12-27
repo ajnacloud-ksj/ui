@@ -80,6 +80,7 @@ try {
     "./people",
     "./domains",
     "./capabilities",
+    "./branding",
   ]) {
     assert(manifest.exports[subpath], `missing export ${subpath}`);
   }
@@ -91,7 +92,7 @@ try {
     assert(!manifest.dependencies?.[name], `${name} must not be a dependency`);
     assert(!manifest.peerDependencies?.[name], `${name} must not be a peer`);
   }
-  for (const peer of ["axios"]) {
+  for (const peer of ["axios", "@tanstack/react-query"]) {
     assert.deepEqual(manifest.peerDependenciesMeta?.[peer], { optional: true });
     assert(!manifest.dependencies?.[peer], `${peer} must be an optional peer`);
   }
@@ -123,7 +124,7 @@ try {
     for (const m of text.matchAll(/(?:from|import)\s*["']([^"']+)["']/g)) {
       const spec = m[1];
       assert(
-        !/^@aws-sdk\/|^axios$/.test(spec),
+        !/^@aws-sdk\/|^axios$|^@tanstack\/react-query$/.test(spec),
         `the root entry reaches ${spec} through ${file}`,
       );
       if (spec.startsWith(".")) await walk(join(dirname(file), spec));
@@ -132,7 +133,7 @@ try {
   await walk("index.js");
   for (const file of reachable) {
     assert(
-      !/^(signin|session|members|account|org-settings|people|domains)\.js$/.test(
+      !/^(signin|session|members|account|org-settings|people|domains|branding)\.js$/.test(
         file,
       ),
       `the root entry reaches ${file}`,
