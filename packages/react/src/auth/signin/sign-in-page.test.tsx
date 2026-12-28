@@ -2,6 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LIGHT_SCOPE_STYLE } from "@/components/light-scope";
+
 import {
   fakeAuthenticatorSecret,
   fakeOneTimeCode,
@@ -149,8 +151,9 @@ describe("password step", () => {
 describe("branding", () => {
   it("shows the org, the app and the platform line that branding cannot change", () => {
     renderPage();
-    expect(screen.getByTestId("signin-org").textContent).toBe(
-      "Organisation: Acme",
+    expect(screen.getByTestId("signin-org").textContent).toBe("Acme");
+    expect(screen.getByTestId("signin-org").parentElement?.textContent).toBe(
+      "to Acme",
     );
     expect(screen.getByText("Plant Manager")).toBeTruthy();
     // The platform's one footer line, with no org slug after it.
@@ -172,14 +175,94 @@ describe("branding", () => {
     );
   });
 
+  it("shows the org logo at its own shape, above the heading and the name", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      branding: {
+        ...CONFIG.branding,
+        logoUrl: "https://static.example.test/a.png",
+      },
+    });
+    const logo = screen.getByRole("img", { name: "Acme" });
+    // A wide wordmark stays readable: a fixed height, the width follows the image.
+    expect(logo.className).toContain("h-9 w-auto max-w-[220px]");
+    expect(logo.className).toContain("object-contain object-left");
+    const heading = screen.getByRole("heading", { level: 1 });
+    const org = screen.getByTestId("signin-org");
+    const follows = (first: Element, second: Element) =>
+      Boolean(
+        first.compareDocumentPosition(second) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(follows(logo, heading)).toBe(true);
+    expect(follows(heading, org)).toBe(true);
+    expect(screen.getByTestId("signin-card").contains(logo)).toBe(true);
+  });
+
+  it("without a logo, shows no image and no platform mark: the heading and the name only", () => {
+    renderPage();
+    const header = screen.getByTestId("signin-org").closest("header");
+    expect(header?.querySelector("img")).toBeNull();
+    expect(header?.querySelector("svg")).toBeNull();
+    expect(header?.textContent).toBe("Sign into AcmePlant Manager");
+  });
+
+  it("names the organisation as 'to <name>' only where the heading reads with it", async () => {
+    const { user, queue } = renderPage();
+    const line = () => screen.getByTestId("signin-org").parentElement;
+    expect(line()?.textContent).toBe("to Acme");
+    queue({ state: { step: "totp" } });
+    await user.type(screen.getByTestId("signin-email"), "a@example.test");
+    await user.type(screen.getByTestId("signin-password"), "pw-1");
+    await user.click(screen.getByTestId("signin-submit"));
+    await screen.findByTestId("signin-totp");
+    expect(line()?.textContent).toBe("Acme");
+    expect(screen.getByTestId("signin-org").textContent).toBe("Acme");
+  });
+
+  it("keeps the card on the light tokens when the page is in the dark theme", () => {
+    document.documentElement.classList.add("dark");
+    try {
+      renderPage();
+      const card = screen.getByTestId("signin-card");
+      const tokens = Object.entries(LIGHT_SCOPE_STYLE).filter(([name]) =>
+        name.startsWith("--ajna-"),
+      );
+      expect(tokens.length).toBeGreaterThan(0);
+      for (const [name, value] of tokens) {
+        expect(card.style.getPropertyValue(name)).toBe(value);
+      }
+      // White, with dark ink: the light theme's own values.
+      expect(card.style.getPropertyValue("--ajna-card")).toBe("0 0% 100%");
+      expect(card.style.getPropertyValue("--ajna-foreground")).toBe("0 0% 6%");
+      expect(card.style.colorScheme).toBe("light");
+      // The form, the heading and the name are inside the card; the platform's line is not.
+      expect(card.contains(screen.getByTestId("signin-submit"))).toBe(true);
+      expect(card.contains(screen.getByTestId("signin-org"))).toBe(true);
+      expect(card.contains(screen.getByTestId("signin-secured"))).toBe(false);
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+  });
+
+  it("puts Forgot password with the password field, after the password in the Tab order", async () => {
+    const { user } = renderPage();
+    const forgot = screen.getByTestId("signin-forgot");
+    const password = screen.getByTestId("signin-password");
+    const submit = screen.getByTestId("signin-submit");
+    expect(forgot.parentElement?.contains(password)).toBe(true);
+    expect(forgot.parentElement?.contains(submit)).toBe(false);
+    screen.getByTestId("signin-email").focus();
+    await user.tab();
+    expect(document.activeElement).toBe(password);
+  });
+
   it("renders a display name as text, never as HTML", () => {
     renderPage(undefined, {
       ...CONFIG,
       branding: { ...CONFIG.branding, displayName: "<b>Evil</b>" },
     });
-    expect(screen.getByTestId("signin-org").textContent).toBe(
-      "Organisation: <b>Evil</b>",
-    );
+    expect(screen.getByTestId("signin-org").textContent).toBe("<b>Evil</b>");
     expect(document.querySelector("b")).toBeNull();
   });
 });
@@ -195,7 +278,9 @@ describe("platform host (no org)", () => {
         appDisplayName: "Ajna Cockpit",
       },
     });
-    expect(screen.getByTestId("signin-org").textContent).toBe("Ajna Cockpit");
+    expect(screen.getByTestId("signin-org").parentElement?.textContent).toBe(
+      "to Ajna Cockpit",
+    );
     expect(screen.getAllByText("Ajna Cockpit")).toHaveLength(1);
   });
 
@@ -538,8 +623,9 @@ describe("the default machine (no machine prop)", () => {
 describe("review fixes (plant-ea, ui#1)", () => {
   it("M5: labels the name as the organisation's name", () => {
     renderPage();
-    expect(screen.getByTestId("signin-org").textContent).toBe(
-      "Organisation: Acme",
+    expect(screen.getByTestId("signin-org").textContent).toBe("Acme");
+    expect(screen.getByTestId("signin-org").parentElement?.textContent).toBe(
+      "to Acme",
     );
   });
 
