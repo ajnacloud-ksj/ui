@@ -93,6 +93,29 @@ describe("useOrgBrand", () => {
     });
   });
 
+  it("the app's credit words pass through, for an organisation's brand only", async () => {
+    const app = { ...APP, poweredBy: " Powered by Plant Manager " };
+    const org = run({ app, config: ACME });
+    expect(org.result.current.brand?.poweredBy).toBe(
+      "Powered by Plant Manager",
+    );
+    await settle(
+      images[0],
+      "onload",
+      () => org.result.current.brand?.logoState,
+    );
+    expect(org.result.current.brand).toMatchObject({
+      org: true,
+      logoUrl: LOGO,
+      poweredBy: "Powered by Plant Manager",
+    });
+    const own = run({ app, config: { tenant_id: "acme" } });
+    expect(own.result.current.brand).toMatchObject({
+      org: false,
+      poweredBy: null,
+    });
+  });
+
   it("the config read has not answered: loading, no brand, no logo request", () => {
     const { result } = run({ config: undefined, configStatus: "loading" });
     expect(result.current).toEqual({ status: "loading", brand: null });

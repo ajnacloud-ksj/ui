@@ -203,6 +203,53 @@ describe("resolveBrand: the organisation's brand", () => {
     });
   });
 
+  it("the credit line is the app's own words, trimmed", () => {
+    const poweredBy = (words: string) =>
+      resolveBrand({
+        app: { ...APP, poweredBy: words },
+        config: ACME,
+        logoLoad: "loaded",
+      }).poweredBy;
+    expect(poweredBy("Powered by Plant Manager")).toBe(
+      "Powered by Plant Manager",
+    );
+    expect(poweredBy("  Powered by Plant Manager \n")).toBe(
+      "Powered by Plant Manager",
+    );
+  });
+
+  it("the app's words stay while the organisation's logo loads, and after it failed", () => {
+    for (const logoLoad of ["loading", "failed"] as const) {
+      expect(
+        resolveBrand({
+          app: { ...APP, poweredBy: "Powered by Plant Manager" },
+          config: ACME,
+          logoLoad,
+        }),
+      ).toMatchObject({ org: true, poweredBy: "Powered by Plant Manager" });
+    }
+  });
+
+  it.each([
+    ["no value", undefined],
+    ["null", null],
+    ["an empty text", ""],
+    ["white space only", " \t\n "],
+    ["a number", 7],
+    ["an object", { text: "Powered by Plant Manager" }],
+  ])(
+    "without the app's words (%s) the credit line is the default",
+    (_, words) => {
+      expect(
+        resolveBrand({
+          app: { ...APP, poweredBy: words as string | null | undefined },
+          config: ACME,
+          logoLoad: "loaded",
+        }).poweredBy,
+      ).toBe("Powered by Ajna");
+    },
+  );
+
   it("the app's no-logo names are never used for an organisation", () => {
     expect(
       resolveBrand({
@@ -343,6 +390,26 @@ describe("resolveBrand: no platform logo", () => {
     });
   });
 
+  it("the app's credit words are not shown without an organisation's brand", () => {
+    const app = { ...APP, poweredBy: "Powered by Plant Manager" };
+    expect(
+      resolveBrand({ app, config: null, logoLoad: "loaded" }).poweredBy,
+    ).toBeNull();
+    expect(
+      resolveBrand({ app, config: noLogo, logoLoad: "loaded" }).poweredBy,
+    ).toBeNull();
+    for (const logoLoad of ["loading", "loaded", "failed"] as const) {
+      const brand = resolveBrand({
+        app,
+        config: noLogo,
+        device: { name: "Saved Name", logoUrl: DEVICE_LOGO },
+        logoLoad,
+      });
+      expect(brand.logoSource).toBe("device");
+      expect(brand.poweredBy).toBeNull();
+    }
+  });
+
   it("a logo saved on the device is shown, and NEVER makes an organisation", () => {
     for (const logoLoad of ["loading", "loaded", "failed"] as const) {
       const brand = resolveBrand({
@@ -458,7 +525,7 @@ describe("logoMark", () => {
 });
 
 describe("the text helpers", () => {
-  it("the Powered-by line is ONE platform text, with no app name in it", () => {
+  it("the default credit line is ONE platform text, with no app name in it", () => {
     expect(POWERED_BY_LINE).toBe("Powered by Ajna");
     for (const name of ["Example App", "Another App"]) {
       expect(
@@ -501,5 +568,15 @@ describe("cachedBrandName", () => {
         ownName: "Own Name",
       }),
     ).toBe("Own Name");
+  });
+
+  it("the app's credit words do not change the name", () => {
+    const app = { ...APP, poweredBy: "Powered by Plant Manager" };
+    expect(cachedBrandName({ app, config: ACME, tenant: "acme" })).toBe(
+      "Acme Works",
+    );
+    expect(cachedBrandName({ app, config: null, tenant: "acme" })).toBe(
+      "Example App",
+    );
   });
 });
