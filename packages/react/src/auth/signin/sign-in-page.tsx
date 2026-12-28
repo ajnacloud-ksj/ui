@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 
-import { AjnaLogo } from "@/components/ajna-logo";
 import { Banner } from "@/components/banner";
 import { Button } from "@/components/button";
 import {
@@ -25,6 +24,7 @@ import {
   FieldLabel,
 } from "@/components/field";
 import { Input } from "@/components/input";
+import { LIGHT_SCOPE_STYLE } from "@/components/light-scope";
 import { PasswordInput } from "@/components/password-input";
 
 import { AuthenticatorQr, CodeField } from "../shared/authenticator-parts";
@@ -97,6 +97,12 @@ export function noticeFromReason(
 ): SignInNotice | null {
   return reason === "idle" || reason === "signed_out" ? reason : null;
 }
+
+/** The card's 44 px controls: white, on the card's light tokens. */
+const INPUT = "h-11 bg-ajna-card text-[15px] md:text-[15px]";
+const PASSWORD_GROUP = { className: "min-h-11 bg-ajna-card" };
+const PASSWORD_INPUT = "h-[42px] text-[15px] md:text-[15px]";
+const MUTED_LINE = "m-0 text-[15px] leading-snug text-ajna-muted-foreground";
 
 type FormErrorCode = FlowErrorCode | "empty" | "passwords_differ";
 
@@ -247,6 +253,8 @@ export function SignInPage({
     doneSent.current = false;
   }, [machine]);
   const [askingForgot, setAskingForgot] = useState(false);
+  // A logo address whose image did not load: the header then shows as with no logo.
+  const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
 
   useEffect(() => {
     if (state.step === "done" && !doneSent.current) {
@@ -323,6 +331,8 @@ export function SignInPage({
   }
 
   const brand = config.branding;
+  const logoUrl =
+    brand.logoUrl && brand.logoUrl !== brokenLogo ? brand.logoUrl : null;
   let title = "Sign in";
   let body: ReactNode = null;
   let submitLabel = "Sign in";
@@ -343,6 +353,7 @@ export function SignInPage({
           spellCheck={false}
           data-testid="signin-email"
           disabled={pending}
+          className={INPUT}
         />
       </Field>
     );
@@ -375,20 +386,40 @@ export function SignInPage({
             spellCheck={false}
             data-testid="signin-email"
             disabled={pending}
+            className={INPUT}
           />
         </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-password`} required>
-            Password
-          </FieldLabel>
-          <PasswordInput
-            id={`${id}-password`}
-            name="password"
-            autoComplete="current-password"
-            data-testid="signin-password"
-            disabled={pending}
-          />
-        </Field>
+        <div className="relative">
+          <Field>
+            <FieldLabel htmlFor={`${id}-password`} required>
+              Password
+            </FieldLabel>
+            <PasswordInput
+              id={`${id}-password`}
+              name="password"
+              autoComplete="current-password"
+              data-testid="signin-password"
+              disabled={pending}
+              className={PASSWORD_INPUT}
+              containerProps={PASSWORD_GROUP}
+            />
+          </Field>
+          {/* In the label's row, but after the password in the page: Tab goes from the email
+              to the password, not to this link. */}
+          {config.forgotPassword && (
+            <button
+              type="button"
+              data-testid="signin-forgot"
+              className="absolute right-0 top-0 m-0 cursor-pointer rounded-ajna-sm border-0 bg-transparent p-0 font-ajna text-sm leading-snug text-ajna-link outline-2 outline-offset-2 outline-ajna-ring hover:underline focus-visible:outline"
+              onClick={() => {
+                setError(undefined);
+                setAskingForgot(true);
+              }}
+            >
+              Forgot password?
+            </button>
+          )}
+        </div>
       </>
     );
   } else if (state.step === "totp") {
@@ -487,6 +518,8 @@ export function SignInPage({
             autoComplete="new-password"
             data-testid="signin-new-password"
             disabled={pending}
+            className={PASSWORD_INPUT}
+            containerProps={PASSWORD_GROUP}
           />
           <FieldDescription>
             {passwordRuleText(config.passwordPolicy)}
@@ -502,6 +535,8 @@ export function SignInPage({
             autoComplete="new-password"
             data-testid="signin-new-password-again"
             disabled={pending}
+            className={PASSWORD_INPUT}
+            containerProps={PASSWORD_GROUP}
           />
         </Field>
       </>
@@ -574,105 +609,107 @@ export function SignInPage({
     !(state.step === "admin_email_code" && !state.codeSent);
   const showBack = state.step !== "password" || askingForgot;
 
+  // "Sign in to <name>" and "Signing you in… to <name>" read as one sentence. Under every other
+  // heading the name stands alone.
+  const namedAsTarget =
+    !refusal &&
+    ((state.step === "password" && !askingForgot) || state.step === "done");
+
   return (
-    <main className="grid min-h-dvh place-items-center bg-ajna-background px-4 py-10 text-ajna-foreground">
-      <section className="w-full max-w-sm" aria-labelledby={`${id}-title`}>
-        <header className="mb-8 flex items-center gap-3">
-          {brand.logoUrl ? (
-            <img
-              src={brand.logoUrl}
-              alt={brand.displayName}
-              referrerPolicy="no-referrer"
-              className="size-8 object-contain"
-            />
-          ) : (
-            <AjnaLogo variant="glyph" color="current" width={32} />
-          )}
-          <div className="min-w-0">
-            {/* Review M5: an org's name is the org's own text, so it is labelled as such. With
-                no org (the platform host), the name is the app being signed into. */}
-            <p
-              className="truncate text-base font-semibold"
-              data-testid="signin-org"
-            >
-              {typeof config.orgSlug === "string" && (
-                <span className="font-normal text-ajna-muted-foreground">
-                  Organisation:{" "}
-                </span>
-              )}
-              {brand.displayName}
-            </p>
-            {brand.appDisplayName &&
-              brand.appDisplayName !== brand.displayName && (
-                <p className="text-xs text-ajna-muted-foreground">
-                  {brand.appDisplayName}
-                </p>
-              )}
-          </div>
-        </header>
-        <h1
-          id={`${id}-title`}
-          className="mb-6 text-2xl font-semibold tracking-tight"
+    <main className="box-border grid min-h-dvh place-items-center bg-ajna-background p-6 text-ajna-foreground">
+      <div className="flex w-full max-w-[400px] flex-col items-center gap-6">
+        {/* The card is white in both themes: an organisation's logo is made for a light
+            surface. Only the page behind it follows the theme. */}
+        <section
+          aria-labelledby={`${id}-title`}
+          data-testid="signin-card"
+          style={LIGHT_SCOPE_STYLE}
+          className="box-border flex w-full flex-col gap-7 rounded-[14px] bg-ajna-card px-[22px] pb-[26px] pt-7 font-ajna text-ajna-card-foreground shadow-[0_1px_2px_rgb(16_24_40_/_0.06),0_12px_32px_rgb(16_24_40_/_0.1)] min-[480px]:px-10 min-[480px]:pb-9 min-[480px]:pt-10"
         >
-          {title}
-        </h1>
-        {showForm ? (
-          <form
-            className="space-y-5"
-            aria-busy={pending}
-            noValidate
-            onSubmit={onSubmit}
-          >
-            {error && (
-              <FieldError role="alert" data-testid="signin-error">
-                {MESSAGES[error]}
-              </FieldError>
+          <header className="flex flex-col gap-7">
+            {/* The height is fixed, so a slow image does not move the form when it loads. */}
+            {logoUrl && (
+              <img
+                src={logoUrl}
+                alt={brand.displayName}
+                referrerPolicy="no-referrer"
+                className="block h-9 max-h-9 min-h-9 w-auto max-w-[220px] self-start object-contain object-left"
+                onError={() => setBrokenLogo(logoUrl)}
+              />
             )}
-            {body}
-            <Button
-              type="submit"
-              variant="primary"
-              loading={pending}
-              className="h-11 w-full"
-              data-testid="signin-submit"
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h1
+                id={`${id}-title`}
+                className="m-0 text-2xl font-semibold leading-tight tracking-tight"
+              >
+                {title}
+              </h1>
+              {/* The platform's own word "to" marks the name as the organisation's own text.
+                  With no org (the platform host), the name is the app being signed into. */}
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <p className={MUTED_LINE}>
+                  {namedAsTarget && "to "}
+                  <span
+                    className="break-words font-medium text-ajna-foreground"
+                    data-testid="signin-org"
+                  >
+                    {brand.displayName}
+                  </span>
+                </p>
+                {brand.appDisplayName &&
+                  brand.appDisplayName !== brand.displayName && (
+                    <p className={MUTED_LINE} data-testid="signin-app">
+                      {brand.appDisplayName}
+                    </p>
+                  )}
+              </div>
+            </div>
+          </header>
+          {showForm ? (
+            <form
+              className="m-0 flex flex-col gap-[18px]"
+              aria-busy={pending}
+              noValidate
+              onSubmit={onSubmit}
             >
-              {submitLabel}
-            </Button>
-            <div className="flex justify-between text-sm">
-              {showBack ? (
-                <Button type="button" variant="ghost" onClick={backToPassword}>
-                  Back to sign-in
-                </Button>
-              ) : (
-                <span />
+              {error && (
+                <FieldError role="alert" data-testid="signin-error">
+                  {MESSAGES[error]}
+                </FieldError>
               )}
-              {state.step === "password" &&
-                !askingForgot &&
-                config.forgotPassword && (
+              {body}
+              <Button
+                type="submit"
+                variant="primary"
+                loading={pending}
+                className="mt-1.5 h-11 w-full text-[15px] font-semibold"
+                data-testid="signin-submit"
+              >
+                {submitLabel}
+              </Button>
+              {showBack && (
+                <div className="flex text-sm">
                   <Button
                     type="button"
                     variant="ghost"
-                    data-testid="signin-forgot"
-                    onClick={() => {
-                      setError(undefined);
-                      setAskingForgot(true);
-                    }}
+                    onClick={backToPassword}
                   >
-                    Forgot password?
+                    Back to sign-in
                   </Button>
-                )}
-            </div>
-          </form>
-        ) : (
-          body
-        )}
+                </div>
+              )}
+            </form>
+          ) : (
+            body
+          )}
+        </section>
         <footer
-          className="mt-8 border-t border-ajna-border pt-4 text-xs text-ajna-muted-foreground"
+          className="text-[13px] text-ajna-muted-foreground"
           data-testid="signin-secured"
         >
           {POWERED_BY_LINE}
         </footer>
-      </section>
+      </div>
     </main>
   );
 }
