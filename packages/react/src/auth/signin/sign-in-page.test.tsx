@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -185,7 +185,9 @@ describe("branding", () => {
     });
     const logo = screen.getByRole("img", { name: "Acme" });
     // A wide wordmark stays readable: a fixed height, the width follows the image.
-    expect(logo.className).toContain("h-9 w-auto max-w-[220px]");
+    expect(logo.className).toContain(
+      "h-9 max-h-9 min-h-9 w-auto max-w-[220px]",
+    );
     expect(logo.className).toContain("object-contain object-left");
     const heading = screen.getByRole("heading", { level: 1 });
     const org = screen.getByTestId("signin-org");
@@ -197,6 +199,20 @@ describe("branding", () => {
     expect(follows(logo, heading)).toBe(true);
     expect(follows(heading, org)).toBe(true);
     expect(screen.getByTestId("signin-card").contains(logo)).toBe(true);
+  });
+
+  it("hides a logo that does not load: the header is then as with no logo", () => {
+    renderPage(undefined, {
+      ...CONFIG,
+      branding: {
+        ...CONFIG.branding,
+        logoUrl: "https://static.example.test/a.png",
+      },
+    });
+    fireEvent.error(screen.getByRole("img", { name: "Acme" }));
+    const header = screen.getByTestId("signin-org").closest("header");
+    expect(header?.querySelector("img")).toBeNull();
+    expect(header?.textContent).toBe("Sign into AcmePlant Manager");
   });
 
   it("without a logo, shows no image and no platform mark: the heading and the name only", () => {
@@ -237,6 +253,8 @@ describe("branding", () => {
       expect(card.style.getPropertyValue("--ajna-foreground")).toBe("0 0% 6%");
       expect(card.style.colorScheme).toBe("light");
       // The form, the heading and the name are inside the card; the platform's line is not.
+      expect(card.contains(screen.getByTestId("signin-email"))).toBe(true);
+      expect(card.contains(screen.getByTestId("signin-password"))).toBe(true);
       expect(card.contains(screen.getByTestId("signin-submit"))).toBe(true);
       expect(card.contains(screen.getByTestId("signin-org"))).toBe(true);
       expect(card.contains(screen.getByTestId("signin-secured"))).toBe(false);

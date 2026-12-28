@@ -253,6 +253,8 @@ export function SignInPage({
     doneSent.current = false;
   }, [machine]);
   const [askingForgot, setAskingForgot] = useState(false);
+  // A logo address whose image did not load: the header then shows as with no logo.
+  const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
 
   useEffect(() => {
     if (state.step === "done" && !doneSent.current) {
@@ -329,6 +331,8 @@ export function SignInPage({
   }
 
   const brand = config.branding;
+  const logoUrl =
+    brand.logoUrl && brand.logoUrl !== brokenLogo ? brand.logoUrl : null;
   let title = "Sign in";
   let body: ReactNode = null;
   let submitLabel = "Sign in";
@@ -623,12 +627,14 @@ export function SignInPage({
           className="box-border flex w-full flex-col gap-7 rounded-[14px] bg-ajna-card px-[22px] pb-[26px] pt-7 font-ajna text-ajna-card-foreground shadow-[0_1px_2px_rgb(16_24_40_/_0.06),0_12px_32px_rgb(16_24_40_/_0.1)] min-[480px]:px-10 min-[480px]:pb-9 min-[480px]:pt-10"
         >
           <header className="flex flex-col gap-7">
-            {brand.logoUrl && (
+            {/* The height is fixed, so a slow image does not move the form when it loads. */}
+            {logoUrl && (
               <img
-                src={brand.logoUrl}
+                src={logoUrl}
                 alt={brand.displayName}
                 referrerPolicy="no-referrer"
-                className="block h-9 w-auto max-w-[220px] self-start object-contain object-left"
+                className="block h-9 max-h-9 min-h-9 w-auto max-w-[220px] self-start object-contain object-left"
+                onError={() => setBrokenLogo(logoUrl)}
               />
             )}
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -640,21 +646,23 @@ export function SignInPage({
               </h1>
               {/* The platform's own word "to" marks the name as the organisation's own text.
                   With no org (the platform host), the name is the app being signed into. */}
-              <p className={MUTED_LINE}>
-                {namedAsTarget && "to "}
-                <span
-                  className="break-words font-medium text-ajna-foreground"
-                  data-testid="signin-org"
-                >
-                  {brand.displayName}
-                </span>
-              </p>
-              {brand.appDisplayName &&
-                brand.appDisplayName !== brand.displayName && (
-                  <p className={MUTED_LINE} data-testid="signin-app">
-                    {brand.appDisplayName}
-                  </p>
-                )}
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <p className={MUTED_LINE}>
+                  {namedAsTarget && "to "}
+                  <span
+                    className="break-words font-medium text-ajna-foreground"
+                    data-testid="signin-org"
+                  >
+                    {brand.displayName}
+                  </span>
+                </p>
+                {brand.appDisplayName &&
+                  brand.appDisplayName !== brand.displayName && (
+                    <p className={MUTED_LINE} data-testid="signin-app">
+                      {brand.appDisplayName}
+                    </p>
+                  )}
+              </div>
             </div>
           </header>
           {showForm ? (
