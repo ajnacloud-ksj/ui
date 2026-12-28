@@ -8,6 +8,8 @@
  * logo may come from, the zone the org doors must be on and, only where a provider risk script
  * is used, its pool. Nothing is derived from the page's own host name.
  */
+import { checkLogoUrl } from "../shared/logo-url";
+import { ORG_SLUG } from "../shared/org-slug";
 import type { OrgLink, StepPath, StepReply, StepsClient } from "./machine";
 import { pendingRequestFrom } from "./pending-request";
 
@@ -89,7 +91,6 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const POOL_ID = /^([a-z]{2}(?:-[a-z]+)+-\d)_[A-Za-z0-9]+$/;
 const CLIENT_ID = /^[a-z0-9]{1,128}$/;
-const ORG_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const COLOUR = /^#[0-9a-f]{6}$/i;
 const MFA_MODES: readonly MfaMode[] = ["OFF", "OPTIONAL", "ON"];
 const MAX_NAME = 40;
@@ -103,7 +104,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-/** An https URL with no userinfo, or null. */
+/** An https URL with no userinfo, or null. For an org door only; a logo uses checkLogoUrl. */
 function httpsUrl(value: unknown): URL | null {
   if (typeof value !== "string" || !value) return null;
   try {
@@ -174,7 +175,8 @@ function mfaModeOf(value: unknown): MfaMode | null {
 }
 
 /**
- * The logo URL, only when it is https on a pinned host; otherwise null and ONE named line.
+ * The logo URL, only when it passes the library's one logo rule (shared/logo-url.ts) on a
+ * pinned host; otherwise null and ONE named line.
  *
  * The rule is "never load an image from a host that is not pinned". Dropping the logo keeps
  * it; failing the whole config would turn an org admin's logo upload into a sign-in outage
@@ -182,9 +184,8 @@ function mfaModeOf(value: unknown): MfaMode | null {
  */
 function pinnedLogoUrl(value: unknown, pins: ConfigPins): string | null {
   if (value === null || value === undefined) return null;
-  const url = httpsUrl(value);
-  const host = url ? url.hostname.toLowerCase() : null;
-  if (url && host && pins.logoHosts.includes(host)) return url.toString();
+  const { url, host } = checkLogoUrl(value, { hosts: pins.logoHosts });
+  if (url) return url;
   console.warn(
     `sign-in: LOGO_HOST_NOT_PINNED: the org logo is not shown (host ${
       host ? JSON.stringify(host) : "not a valid https URL"

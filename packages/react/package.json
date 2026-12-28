@@ -301,6 +301,10 @@
       "types": "./dist/capabilities.d.ts",
       "import": "./dist/capabilities.js"
     },
+    "./branding": {
+      "types": "./dist/branding.d.ts",
+      "import": "./dist/branding.js"
+    },
     "./primitives": {
       "types": "./dist/primitives.d.ts",
       "import": "./dist/primitives.js"
@@ -477,11 +481,15 @@
     "prepack": "pnpm build"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "^5.96.2",
     "axios": "^1.7.0",
     "react": "^18.2.0 || ^19.0.0",
     "react-dom": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
     "axios": {
       "optional": true
     }
@@ -502,6 +510,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@playwright/test": "^1.64.1",
+    "@tanstack/react-query": "^5.108.10",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
     "@types/react": "^19.2.14",

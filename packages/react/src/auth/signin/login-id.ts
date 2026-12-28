@@ -7,10 +7,11 @@
  * and this function adds the rest, with the org taken from the sign-in context.
  */
 
+import { ORG_SLUG } from "../shared/org-slug";
+
 export const NO_EMAIL_DOMAIN = "users.invalid";
 
 const HANDLE = /^[a-z0-9]+(\.[a-z0-9]+)*$/;
-const ORG_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_HANDLE = 64;
 
 export type LoginIdErrorCode = "login_id_invalid" | "login_id_needs_org";

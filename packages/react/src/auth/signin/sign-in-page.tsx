@@ -2,8 +2,8 @@
  * The ONE platform sign-in page (spec v1.1, section E), built from @ajnacloud/ui parts.
  *
  * It renders the machine's state and nothing else: every rule lives in the machine and the
- * backend. Branding can change the org name and logo only; "Secured by Ajna · <org>" is always
- * shown. The page never logs a password, a code or a token.
+ * backend. Branding can change the org name and logo only; the platform's line
+ * (shared/powered-by.ts) is always shown. The page never logs a password, a code or a token.
  */
 import {
   type FormEvent,
@@ -29,6 +29,7 @@ import { PasswordInput } from "@/components/password-input";
 
 import { AuthenticatorQr, CodeField } from "../shared/authenticator-parts";
 import { passwordRuleText } from "../shared/password-rule";
+import { POWERED_BY_LINE } from "../shared/powered-by";
 import { type AuthConfig, httpStepsClient } from "./http";
 import {
   createSignIn,
@@ -669,7 +670,7 @@ export function SignInPage({
           className="mt-8 border-t border-ajna-border pt-4 text-xs text-ajna-muted-foreground"
           data-testid="signin-secured"
         >
-          Secured by Ajna{config.orgSlug ? ` · ${config.orgSlug}` : ""}
+          {POWERED_BY_LINE}
         </footer>
       </section>
     </main>

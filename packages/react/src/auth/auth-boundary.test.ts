@@ -29,6 +29,8 @@ const AUTH_EXTERNALS = [
   "react",
   "react-dom",
   "axios",
+  // ./branding only (an optional peer)
+  "@tanstack/react-query",
   // test-only
   "vitest",
   "@testing-library/react",

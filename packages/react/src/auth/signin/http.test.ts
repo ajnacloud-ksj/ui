@@ -461,6 +461,45 @@ describe("a logo on a host that is not pinned (LOGO_HOST_NOT_PINNED)", () => {
     },
   );
 
+  // The one logo rule (shared/logo-url.ts). The address parser accepts each of these on the
+  // pinned host; the rule refuses them by their written form.
+  it.each([
+    ["no slashes after the scheme", "https:static.example.test/a.png"],
+    ["one slash after the scheme", "https:/static.example.test/a.png"],
+    ["three slashes after the scheme", "https:///static.example.test/a.png"],
+    ["backslashes for the slashes", "https:\\\\static.example.test\\a.png"],
+    ["an empty userinfo", "https://@static.example.test/a.png"],
+    ["a space before the address", " https://static.example.test/a.png"],
+    ["a line break in the host", "https://static.exa\nmple.test/a.png"],
+    ["a space in the path", "https://static.example.test/a b.png"],
+    [
+      "more than 2,048 characters",
+      "https://static.example.test/".padEnd(2049, "a"),
+    ],
+  ])("drops a logo on the pinned host written with %s", (_label, value) => {
+    const warn = warned();
+    const c = parseAuthConfig(withBranding({ logo_url: value }), PINS);
+    expect(c.branding.logoUrl).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain("LOGO_HOST_NOT_PINNED");
+    expect(line).not.toContain("a.png");
+    warn.mockRestore();
+  });
+
+  it("drops a logo on the page's own host, also when that host is pinned", () => {
+    const warn = warned();
+    const own = window.location.hostname;
+    const c = parseAuthConfig(
+      withBranding({ logo_url: `https://${own}/brand/a.png` }),
+      { ...PINS, logoHosts: [own] },
+    );
+    expect(c.branding.logoUrl).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("LOGO_HOST_NOT_PINNED");
+    warn.mockRestore();
+  });
+
   it("keeps a logo on a pinned host, with no warning", () => {
     const warn = warned();
     const c = parseAuthConfig(GOOD, PINS);
