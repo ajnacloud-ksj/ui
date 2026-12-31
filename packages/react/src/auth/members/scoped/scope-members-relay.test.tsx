@@ -85,6 +85,7 @@ function ownerApi() {
     audit: vi.fn(),
     invite: vi.fn(async () => person("me", "invited", "owner")),
     changeRole: vi.fn(),
+    changeRoles: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),
     roleVersions: vi.fn(),

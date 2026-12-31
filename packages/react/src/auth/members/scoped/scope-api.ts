@@ -15,8 +15,11 @@ import {
   type AuditPage,
   type InviteInput,
   type Me,
+  type MemberRoleChanges,
   type Membership,
+  ROLE_SET_ERROR_CODES,
   type RoleDefinition,
+  type RoleSetErrorCode,
   SCOPE_ENVS,
   SCOPE_ERROR_CODES,
   SCOPE_RELAY_CODES,
@@ -27,7 +30,11 @@ import {
   type ScopeRelayCode,
 } from "./scope-contract";
 
-const KNOWN = new Set<string>([...SCOPE_ERROR_CODES, ...SCOPE_RELAY_CODES]);
+const KNOWN = new Set<string>([
+  ...SCOPE_ERROR_CODES,
+  ...ROLE_SET_ERROR_CODES,
+  ...SCOPE_RELAY_CODES,
+]);
 
 /** The wait before the ONE more try of a read the relay could not finish. */
 export const SCOPE_READ_RETRY_WAIT_MS = 1000;
@@ -59,6 +66,7 @@ export class ScopeMembersError extends Error {
 /** Codes the client itself raises: no answer, no CSRF value to send, or an off-contract answer. */
 export type ScopeClientCode =
   | ScopeErrorCode
+  | RoleSetErrorCode
   | ScopeRelayCode
   | "network"
   | "csrf_missing"
@@ -89,6 +97,29 @@ const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
   base_role_read_only: "The base roles cannot be changed.",
   membership_unavailable:
     "Members and roles are not available right now. Try again in a few minutes.",
+  last_role:
+    "A person must keep at least one role here. To end all access, remove the person.",
+  inherited_role:
+    "This role comes from the organisation. Change it on the organisation's Members page.",
+  too_many_roles:
+    "This person would hold too many roles here. Take one away first.",
+  role_not_assignable_here:
+    "One of these roles is not given on this page. Reload the page and choose again.",
+  role_requires_verified_email:
+    "One of these roles needs a person with a verified email address.",
+  target_above_actor:
+    "This person has more access here than you, so you cannot change it.",
+  outside_authority: "Your roles do not let you change members here.",
+  membership_write_race:
+    "Someone else changed this person at the same moment, so nothing was changed. Save again.",
+  cell_single_role_only: "Here a person holds one role only.",
+  developer_dev_cell_only:
+    "Developer access exists in a development environment only.",
+  cannot_edit_self: "You cannot change your own access here.",
+  cannot_remove_self: "You cannot remove yourself here.",
+  owner_role_kept: "An owner's roles are not changed here.",
+  confirm_lower_own_access:
+    "This change lowers your own access. Save again to confirm it.",
   network: "The platform did not answer. Try again in a few minutes.",
   scope_relay_unreachable:
     "The platform took too long to answer. Try again in a few minutes.",
@@ -137,6 +168,13 @@ export interface ScopeMembersApi {
     scope: ScopeId,
     sub: string,
     roleName: string,
+  ): Promise<Membership>;
+  /** Several roles per person: ONE change of the roles named; every other role is kept.
+   *  `changeRole` replaces them all, so it is used on a one-role cell only. */
+  changeRoles(
+    scope: ScopeId,
+    sub: string,
+    input: MemberRoleChanges,
   ): Promise<Membership>;
   setStatus(
     scope: ScopeId,
@@ -266,6 +304,8 @@ export function scopeMembersApi(
       send<Membership>("PUT", `${memberPath(scope, sub)}/role`, {
         role_name: roleName,
       }),
+    changeRoles: (scope, sub, input) =>
+      send<Membership>("POST", `${memberPath(scope, sub)}/changes`, input),
     setStatus: (scope, sub, status) =>
       send<Membership>(
         "POST",

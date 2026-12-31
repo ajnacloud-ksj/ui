@@ -81,6 +81,16 @@ interface Parts {
   e: AuditEntry;
 }
 
+/** The roles of an audit entry's `added` or `removed` list, in words ("" for none). */
+function roleNames(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+  return value
+    .map((held) => (held as { role?: unknown } | null)?.role)
+    .filter((role): role is string => typeof role === "string")
+    .map(word)
+    .join(", ");
+}
+
 type Say = (p: Parts) => ReactNode;
 
 const Who = ({ who }: { who: Person }) => <Name person={who} start />;
@@ -114,6 +124,20 @@ const SENTENCES: Readonly<Record<string, Say>> = {
       {word(e.before?.role_name)} to {word(e.after?.role_name)}.
     </>
   ),
+  "member.role.assign": ({ who, whom, e }) => {
+    const added = roleNames(e.after?.added);
+    const removed = roleNames(e.after?.removed);
+    const parts = [
+      added && `added ${added}`,
+      removed && `removed ${removed}`,
+    ].filter(Boolean);
+    return (
+      <>
+        <Who who={who} /> changed the roles of <Name person={whom} />
+        {parts.length ? `: ${parts.join("; ")}` : ""}.
+      </>
+    );
+  },
   "member.suspend": ({ who, whom, place }) => (
     <>
       <Who who={who} /> suspended <Name person={whom} />.{" "}
@@ -170,6 +194,10 @@ const KIND: Readonly<Record<string, { icon: ReactNode; tone: ActivityTone }>> =
     },
     "member.accept": { icon: <ActivityIcon kind="accept" />, tone: "success" },
     "member.role": {
+      icon: <ActivityIcon kind="role-change" />,
+      tone: "accent",
+    },
+    "member.role.assign": {
       icon: <ActivityIcon kind="role-change" />,
       tone: "accent",
     },

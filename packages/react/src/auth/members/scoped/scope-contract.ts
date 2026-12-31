@@ -36,6 +36,30 @@ export interface RoleDefinition {
   version: number;
   updated_by: string;
   updated_at: string;
+  /** The role's words for a person, when the server gives them. */
+  label?: string;
+  /** Where the role is given: this page, the Developers page or the owner's own flow. Only a
+   *  cell with several roles per person says it. */
+  assign_via?: "members" | "roster" | "owner";
+  /** Everything the role allows, its base included. */
+  effective_capabilities?: Capability[];
+}
+
+/** One role a person holds in a scope. `origin`: "direct", "org" (inherited) or "group:<id>". */
+export interface HeldRole {
+  role: string;
+  origin: string;
+}
+
+export interface RoleDelta {
+  op: "assign" | "unassign";
+  role: string;
+}
+
+/** `POST …/members/{sub}/changes`. `confirm_lower`: the person confirmed lowering their own. */
+export interface MemberRoleChanges {
+  changes: RoleDelta[];
+  confirm_lower?: boolean;
 }
 
 export const MEMBER_STATUSES = ["invited", "active", "suspended"] as const;
@@ -47,7 +71,9 @@ export interface Membership {
   email: string;
   /** The person's name from the directory, when the members read gives one. */
   name?: string;
+  /** The primary role, for display: with several roles, `roles` says what the person holds. */
   role_name: string;
+  roles?: HeldRole[];
   status: MemberStatus;
   granted_by: string;
   granted_at: string;
@@ -130,6 +156,25 @@ export const SCOPE_ERROR_CODES = [
   "membership_unavailable",
 ] as const;
 export type ScopeErrorCode = (typeof SCOPE_ERROR_CODES)[number];
+
+/** The refusals of a person's role set (POST …/members/{sub}/changes). */
+export const ROLE_SET_ERROR_CODES = [
+  "last_role",
+  "inherited_role",
+  "too_many_roles",
+  "role_not_assignable_here",
+  "role_requires_verified_email",
+  "target_above_actor",
+  "outside_authority",
+  "membership_write_race",
+  "cell_single_role_only",
+  "developer_dev_cell_only",
+  "cannot_edit_self",
+  "cannot_remove_self",
+  "owner_role_kept",
+  "confirm_lower_own_access",
+] as const;
+export type RoleSetErrorCode = (typeof ROLE_SET_ERROR_CODES)[number];
 
 /**
  * The codes of the portal's (or an app's) relay to the cockpit (ajna-cloud-sdk

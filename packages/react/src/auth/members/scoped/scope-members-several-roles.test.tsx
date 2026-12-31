@@ -1,0 +1,268 @@
+/**
+ * Several roles per person in the shared Members screen (ui #135). Before, "Change the role" sent
+ * the one-role change, which takes every other role away, and the list showed one role only.
+ */
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { type ScopeMembersApi, ScopeMembersError } from "./scope-api";
+import type { Me, Membership, RoleDefinition } from "./scope-contract";
+import { ScopeMembersScreen } from "./scope-members-screen";
+
+const SCOPE = "app:acme:takshaai";
+const NOW = 1_800_000_000;
+const DRAWINGS = "Upload, analyse and change drawings";
+const READ = ["scope.read"];
+
+function role(
+  name: string,
+  base: RoleDefinition["base"],
+  effective_capabilities: string[],
+  assign_via: RoleDefinition["assign_via"] = "members",
+  label = name.charAt(0).toUpperCase() + name.slice(1),
+): RoleDefinition {
+  return {
+    scope: SCOPE,
+    name,
+    base,
+    capabilities: [],
+    version: 1,
+    updated_by: "sub-a",
+    updated_at: "2026-12-04T00:00:00Z",
+    label,
+    assign_via,
+    effective_capabilities,
+  };
+}
+const ROLES = [
+  role("viewer", "viewer", READ),
+  role("member", "member", [...READ, "data.write"]),
+  role("admin", "admin", [...READ, "members.invite", "app.drawings.write"]),
+  role("owner", "owner", [...READ, "app.drawings.write"], "owner"),
+  role("developer", "member", READ, "roster"),
+  role("analyst", "member", [...READ, "app.drawings.write"], "members", "analyst"),
+]; // prettier-ignore
+const asha = (roles: Membership["roles"], role_name = "admin"): Membership => ({
+  scope: SCOPE,
+  sub: "asha",
+  email: "asha@example.test",
+  role_name,
+  roles,
+  status: "active",
+  granted_by: "sub-a",
+  granted_at: "2026-12-04T00:00:00Z",
+});
+const direct = (...names: string[]) =>
+  names.map((name) => ({ role: name, origin: "direct" }));
+const ADMIN: Me = {
+  scope: SCOPE,
+  role_name: "admin",
+  capabilities: [
+    "members.read",
+    "members.invite",
+    "members.role.assign",
+    "members.remove",
+  ],
+  step_up_until: NOW + 600,
+};
+
+function fakeApi(member: Membership, roles = ROLES) {
+  return {
+    scopes: vi.fn(),
+    me: vi.fn(async () => ADMIN),
+    members: vi.fn(async () => [member]),
+    roles: vi.fn(async () => roles),
+    audit: vi.fn(),
+    invite: vi.fn(),
+    changeRole: vi.fn(),
+    changeRoles: vi.fn(async () => member),
+    setStatus: vi.fn(),
+    remove: vi.fn(),
+    accept: vi.fn(),
+    roleVersions: vi.fn(),
+    putRole: vi.fn(),
+    capabilityMenu: vi.fn(async () => ({
+      app_ns: "takshaai",
+      capabilities: [
+        {
+          name: "app.drawings.write",
+          label: DRAWINGS,
+          tables: [],
+          reads: [],
+          checked_in: [],
+        },
+      ],
+      starter_roles: [],
+    })),
+  } satisfies ScopeMembersApi;
+}
+
+async function show(api: ScopeMembersApi) {
+  render(
+    <ScopeMembersScreen
+      api={api}
+      scope={SCOPE}
+      label="Taksha AI"
+      nowSeconds={() => NOW}
+    />,
+  );
+  await screen.findByTestId("scope-member-asha");
+}
+async function openEditor() {
+  await userEvent.click(screen.getByTestId("scope-member-asha-actions"));
+  await userEvent.click(
+    await screen.findByTestId("scope-member-asha-edit-roles"),
+  );
+  return screen.findByTestId("edit-roles");
+}
+const save = () => userEvent.click(screen.getByTestId("edit-roles-save"));
+const tick = (name: string) =>
+  userEvent.click(screen.getByTestId(`edit-roles-${name}`));
+
+describe("a person with several roles", () => {
+  it("is shown with every role, and is found by each of them", async () => {
+    await show(fakeApi(asha(direct("admin", "analyst"))));
+    const row = () => screen.queryByTestId("scope-member-asha");
+    expect(row()?.textContent).toContain("Admin, Analyst");
+    await userEvent.selectOptions(screen.getByLabelText("Role"), "analyst");
+    expect(row()).toBeTruthy();
+  });
+
+  it("keeps the roles the admin did not touch: one call names the changes only", async () => {
+    const api = fakeApi(asha(direct("admin", "analyst")));
+    await show(api);
+    await openEditor();
+    await tick("admin");
+    await tick("member");
+    await save();
+    await waitFor(() => expect(screen.queryByTestId("edit-roles")).toBeNull());
+    expect(api.changeRoles.mock.calls).toEqual([
+      [
+        SCOPE,
+        "asha",
+        {
+          changes: [
+            { op: "assign", role: "member" },
+            { op: "unassign", role: "admin" },
+          ],
+        },
+      ],
+    ]);
+    expect(api.changeRole).not.toHaveBeenCalled();
+  });
+
+  it("offers only the roles given on this page, and says why the others stay", async () => {
+    const api = fakeApi(
+      asha([
+        ...direct("analyst", "developer"),
+        { role: "admin", origin: "org" },
+      ]),
+    );
+    await show(api);
+    const dialog = await openEditor();
+    expect(within(dialog).queryByTestId("edit-roles-owner")).toBeNull();
+    expect(within(dialog).queryByTestId("edit-roles-developer")).toBeNull();
+    const kept = within(dialog).getByTestId("edit-roles-kept").textContent;
+    expect(kept).toContain("Developer (given on the Developers page)");
+    expect(kept).toContain("Admin (from the organisation)");
+  });
+
+  it("cannot be left without a role", async () => {
+    await show(fakeApi(asha(direct("analyst"), "analyst")));
+    const dialog = await openEditor();
+    await tick("analyst");
+    expect(dialog.textContent).toContain("Keep at least one role.");
+    expect(
+      (screen.getByTestId("edit-roles-save") as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("is not edited by a person below any of their roles", async () => {
+    await show(fakeApi(asha(direct("member", "owner"), "member")));
+    await userEvent.click(screen.getByTestId("scope-member-asha-actions"));
+    await screen.findByTestId("scope-member-asha-remove");
+    expect(screen.queryByTestId("scope-member-asha-edit-roles")).toBeNull();
+  });
+
+  it("asks again before lowering your own access, and says a refusal in words", async () => {
+    const api = fakeApi(asha(direct("admin", "analyst")));
+    api.changeRoles.mockRejectedValueOnce(
+      new ScopeMembersError("confirm_lower_own_access", 409),
+    );
+    await show(api);
+    await openEditor();
+    await tick("analyst");
+    await save();
+    expect(
+      (await screen.findByTestId("edit-roles-refusal")).textContent,
+    ).toContain("lowers your own access");
+    await save();
+    await waitFor(() => expect(api.changeRoles).toHaveBeenCalledTimes(2));
+    expect(api.changeRoles.mock.lastCall).toEqual([
+      SCOPE,
+      "asha",
+      { changes: [{ op: "unassign", role: "analyst" }], confirm_lower: true },
+    ]);
+  });
+});
+
+describe("a cell with one role per person", () => {
+  it("keeps the one-role menu", async () => {
+    const old = ROLES.slice(0, 3).map((r): RoleDefinition => ({
+      ...r,
+      assign_via: undefined,
+      effective_capabilities: undefined,
+    }));
+    await show(fakeApi(asha(direct("member"), "member"), old));
+    expect(screen.queryByRole("tab", { name: "Roles" })).toBeNull();
+    await userEvent.click(screen.getByTestId("scope-member-asha-actions"));
+    await screen.findByTestId("scope-member-asha-role-viewer");
+    expect(screen.queryByTestId("scope-member-asha-edit-roles")).toBeNull();
+  });
+});
+
+describe("the Roles tab of an app", () => {
+  const openRoles = () =>
+    userEvent.click(screen.getByRole("tab", { name: "Roles" }));
+
+  it("shows which role allows each action, read when it opens", async () => {
+    const api = fakeApi(asha(direct("member"), "member"));
+    await show(api);
+    expect(api.capabilityMenu).not.toHaveBeenCalled();
+    await openRoles();
+    const row = await screen.findByTestId("role-action-app.drawings.write");
+    expect(api.capabilityMenu.mock.calls).toEqual([["takshaai", "acme"]]);
+    expect(within(row).getByRole("rowheader").textContent).toBe(DRAWINGS);
+    const heads = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    const cells = within(row)
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+    expect(heads.slice(1).map((name, i) => [name, cells[i]])).toEqual([
+      ["Viewer", "No"],
+      ["Member", "No"],
+      ["Admin", "Yes"],
+      ["Owner", "Yes"],
+      ["Developer", "No"],
+      ["Analyst", "Yes"],
+    ]);
+  });
+
+  it("says so when the app has not listed its actions, and offers a retry on a failure", async () => {
+    const api = fakeApi(asha(direct("member"), "member"));
+    api.capabilityMenu
+      .mockRejectedValueOnce(new ScopeMembersError("network"))
+      .mockRejectedValueOnce(
+        new ScopeMembersError("unexpected", 404, "no_capability_menu"),
+      );
+    await show(api);
+    await openRoles();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+    expect(
+      await screen.findByText(/has not listed its own actions yet/),
+    ).toBeTruthy();
+    expect(screen.getByTestId("role-action-scope.read")).toBeTruthy();
+  });
+});

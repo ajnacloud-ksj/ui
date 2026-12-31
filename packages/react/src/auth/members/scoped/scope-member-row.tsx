@@ -4,6 +4,7 @@ import { DropdownMenu } from "@/components/dropdown-menu";
 
 import type { ConfirmRequest } from "./confirm-dialog";
 import { ago, initials, inviteEnds, seconds } from "./member-time";
+import { hasOwnEntry, heldRoles, roleLabel, severalRoles } from "./role-sets";
 import type { ScopeMembersApi } from "./scope-api";
 import type {
   BaseRole,
@@ -12,7 +13,7 @@ import type {
   RoleDefinition,
   ScopeId,
 } from "./scope-contract";
-import { assignableRoles, can } from "./scope-rules";
+import { assignableRoles, can, roleRank } from "./scope-rules";
 
 const STATUS = {
   invited: { label: "Invited", variant: "info" },
@@ -48,6 +49,8 @@ interface ScopeMemberRowProps {
   fresh: boolean;
   now: number;
   ask: (request: ConfirmRequest) => void;
+  /** Opens "Edit roles" (a cell with several roles per person). */
+  onEditRoles: (member: Membership) => void;
 }
 
 /** One member: each action shows only with its capability, in one menu, and is confirmed. */
@@ -65,9 +68,26 @@ export function ScopeMemberRow({
   fresh,
   now,
   ask,
+  onEditRoles,
 }: ScopeMemberRowProps) {
+  const several = severalRoles(roles);
+  const held = heldRoles(m);
+  // The page's own rule (the server decides again): nobody above you, by any role they hold.
+  const notAbove =
+    actorBase !== undefined &&
+    held.every((h) => {
+      const base = roles.find((r) => r.name === h.role)?.base;
+      return base === undefined || roleRank(base) <= roleRank(actorBase);
+    });
+  const canEditRoles =
+    several &&
+    !readOnly &&
+    can(me, "members.role.assign") &&
+    notAbove &&
+    hasOwnEntry(m);
   const offered = actorBase ? assignableRoles(actorBase, roles) : [];
   const canChangeRole =
+    !several &&
     !readOnly &&
     can(me, "members.role.assign") &&
     offered.some((r) => r.name === m.role_name);
@@ -80,7 +100,7 @@ export function ScopeMemberRow({
   const shown = m.name || m.email;
   const by = nameOf(m.granted_by);
   const grantedAt = seconds(m.granted_at);
-  const anyAction = canChangeRole || canSuspend || canRemove;
+  const anyAction = canEditRoles || canChangeRole || canSuspend || canRemove;
   const isYou = me.sub !== undefined && me.sub === m.sub;
 
   const changeRole = (next: string) =>
@@ -137,7 +157,15 @@ export function ScopeMemberRow({
       {/* On a phone the role is a chip beside the status (the MembersPhoneV2 board). */}
       <div className="rounded-ajna-sm border border-ajna-border bg-ajna-muted px-2 py-0.5 text-xs sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:text-sm">
         <span className="sr-only">{`${roleColumn}: `}</span>
-        {word(m.role_name)}
+        {several
+          ? held
+              .map(
+                (h) =>
+                  roleLabel(roles, h.role) +
+                  (h.origin === "direct" ? "" : " (inherited)"),
+              )
+              .join(", ")
+          : word(m.role_name)}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:flex-col sm:items-start">
         <span className="sr-only">Status: </span>
@@ -214,7 +242,16 @@ export function ScopeMemberRow({
                   </DropdownMenu.RadioGroup>
                 </DropdownMenu.Group>
               )}
-              {canChangeRole && (canSuspend || canRemove) && (
+              {canEditRoles && (
+                <DropdownMenu.Item
+                  disabled={!fresh}
+                  data-testid={`scope-member-${m.sub}-edit-roles`}
+                  onClick={() => onEditRoles(m)}
+                >
+                  Edit roles
+                </DropdownMenu.Item>
+              )}
+              {(canChangeRole || canEditRoles) && (canSuspend || canRemove) && (
                 <DropdownMenu.Separator />
               )}
               {canSuspend && m.status === "suspended" && (
