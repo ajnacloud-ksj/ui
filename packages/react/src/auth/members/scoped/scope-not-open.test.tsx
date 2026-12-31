@@ -93,6 +93,7 @@ describe("the Members screen with scope_not_open", () => {
       audit: vi.fn(),
       invite: vi.fn(),
       changeRole: vi.fn(),
+      changeRoles: vi.fn(),
       setStatus: vi.fn(),
       remove: vi.fn(),
       accept: vi.fn(),

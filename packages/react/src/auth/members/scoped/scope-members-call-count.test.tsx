@@ -83,6 +83,7 @@ function fakeApi(org: Me, appMember: { now: boolean }) {
       status: "invited" as const,
     })),
     changeRole: vi.fn(async () => ana),
+    changeRoles: vi.fn(),
     setStatus: vi.fn(async () => ana),
     remove: vi.fn(async () => undefined),
     roleVersions: vi.fn(),

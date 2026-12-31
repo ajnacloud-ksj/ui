@@ -22,12 +22,32 @@ const SCOPES: ScopeEntry[] = [
   { scope: TAKSHA, kind: "app", label: "Taksha AI", app_name: "taksha-ai" },
 ];
 
+const READ = ["scope.read"];
+const WRITE = [...READ, "data.write"];
+const MANAGE = [...WRITE, "members.invite", "audit.read", "app.orders.write"];
+
+/** Each role says where it is given and everything it allows. */
+const ROLES = [
+  { name: "viewer", base: "viewer", via: "members", allows: READ },
+  { name: "member", base: "member", via: "members", allows: WRITE },
+  {
+    name: "picker",
+    base: "member",
+    via: "members",
+    allows: [...WRITE, "app.orders.write"],
+  },
+  { name: "admin", base: "admin", via: "members", allows: MANAGE },
+  { name: "owner", base: "owner", via: "owner", allows: MANAGE },
+] as const;
+
 const roles = (scope: string): RoleDefinition[] =>
-  (["viewer", "member", "admin", "owner"] as const).map((name) => ({
+  ROLES.filter((r) => scope !== ORG || r.name !== "picker").map((r) => ({
     scope,
-    name,
-    base: name,
+    name: r.name,
+    base: r.base,
     capabilities: [],
+    assign_via: r.via,
+    effective_capabilities: [...r.allows],
     version: 1,
     updated_by: "s-asha",
     updated_at: "2026-09-01T00:00:00Z",
@@ -84,6 +104,10 @@ const MEMBERS: Record<string, Membership[]> = {
       granted_at: iso(NOW - 20 * DAY),
     }),
     person(PM, "s-meera", "Meera Iyer", {
+      roles: [
+        { role: "member", origin: "direct" },
+        { role: "picker", origin: "direct" },
+      ],
       granted_by: "s-ravi",
       granted_at: iso(NOW - 8 * DAY),
     }),
@@ -193,6 +217,9 @@ const api: ScopeMembersApi = {
   changeRole: async () => {
     throw new Error("This example has no server.");
   },
+  changeRoles: async () => {
+    throw new Error("This example has no server.");
+  },
   setStatus: async () => {
     throw new Error("This example has no server.");
   },
@@ -202,7 +229,11 @@ const api: ScopeMembersApi = {
   putRole: async () => {
     throw new Error("This example has no server.");
   },
-  capabilityMenu: async () => ({ capabilities: [] }),
+  capabilityMenu: async () => ({
+    capabilities: [
+      { name: "app.orders.write", label: "Create and pick orders" },
+    ],
+  }),
 } as unknown as ScopeMembersApi;
 
 /** The org's Members page (place "org"). */

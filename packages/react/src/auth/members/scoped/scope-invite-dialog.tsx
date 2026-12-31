@@ -12,13 +12,15 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 
+import { invitableRoles, roleLabel, severalRoles } from "./role-sets";
 import {
   type BaseRole,
   INVITE_DAYS,
   type InviteInput,
   type RoleDefinition,
+  type ScopeId,
 } from "./scope-contract";
-import { assignableRoles, leastRole } from "./scope-rules";
+import { leastRole } from "./scope-rules";
 
 export const nativeSelect =
   "h-9 w-full rounded-md border border-ajna-border bg-ajna-background px-3 text-sm text-ajna-foreground disabled:opacity-50";
@@ -32,6 +34,7 @@ interface ScopeInviteDialogProps {
   open: boolean;
   actorBase: BaseRole;
   roles: readonly RoleDefinition[];
+  scope: ScopeId;
   onOpenChange: (open: boolean) => void;
   /** Called with a complete, valid invite; the screen confirms it before sending. */
   onSubmit: (input: InviteInput) => void;
@@ -45,11 +48,12 @@ export function ScopeInviteDialog({
   open,
   actorBase,
   roles,
+  scope,
   onOpenChange,
   onSubmit,
 }: ScopeInviteDialogProps) {
   const id = useId();
-  const offered = assignableRoles(actorBase, roles);
+  const offered = invitableRoles(scope, actorBase, roles);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(leastRole(offered)?.name ?? "");
   const [days, setDays] = useState(String(INVITE_DAYS.default));
@@ -100,7 +104,9 @@ export function ScopeInviteDialog({
             >
               {offered.map((r) => (
                 <option key={r.name} value={r.name}>
-                  {r.name}
+                  {severalRoles(scope, roles)
+                    ? roleLabel(roles, r.name)
+                    : r.name}
                 </option>
               ))}
             </select>

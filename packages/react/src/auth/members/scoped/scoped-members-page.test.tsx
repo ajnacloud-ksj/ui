@@ -114,6 +114,7 @@ function fakeApi(scopes: ScopeEntry[] = SCOPES): ScopeMembersApi {
     })),
     invite: vi.fn(),
     changeRole: vi.fn(),
+    changeRoles: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),
     accept: vi.fn(),

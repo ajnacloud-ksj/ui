@@ -22,6 +22,10 @@ import { SearchInput } from "@/components/search-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/tabs";
 
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
+import { EditRolesDialog } from "./edit-roles-dialog";
+import { listsActions } from "./role-actions";
+import { RoleActionsTable } from "./role-actions-table";
+import { heldRoles, roleLabel } from "./role-sets";
 import { membershipActivity } from "./scope-activity";
 import {
   isSlowAnswer,
@@ -132,6 +136,8 @@ export interface ScopeMembersScreenProps {
    *  Without it, the banner has no button. */
   onSignInAgain?: () => void;
 }
+
+type Tab = "members" | "roles" | "activity";
 
 /** The audit panel's own state: a failed audit read never fails the Members screen. */
 type AuditState =
@@ -347,11 +353,12 @@ export function ScopeMembersScreen({
   const readSeq = useRef(0);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [editing, setEditing] = useState<Membership | null>(null);
   const [accepted, setAccepted] = useState(false);
   /** The open tab, for the scope it was chosen in: another scope starts on Members. */
   const [tabOf, setTabOf] = useState<{
     scope: ScopeId;
-    tab: "members" | "activity";
+    tab: Tab;
   } | null>(null);
   const tab = tabOf?.scope === scope ? tabOf.tab : "members";
   /** The scope whose Activity tab has opened: a reload there reads the audit again. */
@@ -434,7 +441,7 @@ export function ScopeMembersScreen({
   const stillLoading = waiting && slowScope === scope;
 
   /** The Activity tab: its first opening reads the audit, once. */
-  const openTab = (next: "members" | "activity") => {
+  const openTab = (next: Tab) => {
     setTabOf({ scope, tab: next });
     if (next !== "activity" || activityOpenFor.current === scope) return;
     activityOpenFor.current = scope;
@@ -642,10 +649,14 @@ export function ScopeMembersScreen({
       (!q ||
         m.email.toLowerCase().includes(q) ||
         (m.name ?? "").toLowerCase().includes(q)) &&
-      (!roleFilter || m.role_name === roleFilter) &&
+      (!roleFilter || heldRoles(m).some((h) => h.role === roleFilter)) &&
       (!statusFilter || m.status === statusFilter),
   );
-  const roleNames = [...new Set(members.map((m) => m.role_name))];
+  const roleNames = [
+    ...new Set(members.flatMap((m) => heldRoles(m).map((h) => h.role))),
+  ];
+  const inApp = checkScope(scope) === "app";
+  const showRoles = inApp && listsActions(roles);
   const appChosen =
     page.appFilter !== undefined &&
     page.appFilter.value !== page.appFilter.options[0]?.value;
@@ -678,7 +689,7 @@ export function ScopeMembersScreen({
       <option value="">Role: any</option>
       {roleNames.map((r) => (
         <option key={r} value={r}>
-          {`Role: ${r[0].toUpperCase()}${r.slice(1)}`}
+          {`Role: ${roleLabel(roles, r)}`}
         </option>
       ))}
     </select>
@@ -764,17 +775,15 @@ export function ScopeMembersScreen({
         />
       )}
       {noticeBanner}
-      <Tabs
-        value={tab}
-        onValueChange={(next) => openTab(next as "members" | "activity")}
-      >
-        <TabsList variant="underline" aria-label="Members and activity">
+      <Tabs value={tab} onValueChange={(next) => openTab(next as Tab)}>
+        <TabsList variant="underline" aria-label="Members, roles and activity">
           <TabsTrigger value="members">
             Members{" "}
             <span className="font-normal text-ajna-muted-foreground">
               {shown.length}
             </span>
           </TabsTrigger>
+          {showRoles && <TabsTrigger value="roles">Roles</TabsTrigger>}
           {audit.state !== "none" && (
             <TabsTrigger value="activity">Activity</TabsTrigger>
           )}
@@ -884,6 +893,7 @@ export function ScopeMembersScreen({
                   fresh={fresh}
                   now={now}
                   ask={ask}
+                  onEditRoles={setEditing}
                 />
               ))}
             </ul>
@@ -901,6 +911,20 @@ export function ScopeMembersScreen({
             </p>
           )}
         </TabsContent>
+        {showRoles && (
+          <TabsContent
+            value="roles"
+            className="pt-4"
+            data-testid="scope-members-roles"
+          >
+            <RoleActionsTable
+              api={api}
+              scope={scope}
+              label={label}
+              roles={roles}
+            />
+          </TabsContent>
+        )}
         {audit.state !== "none" && (
           <TabsContent
             value="activity"
@@ -962,8 +986,30 @@ export function ScopeMembersScreen({
           open
           actorBase={actorRole.base}
           roles={roles}
+          scope={scope}
           onOpenChange={setInviting}
           onSubmit={invite}
+        />
+      )}
+      {editing && actorRole && (
+        <EditRolesDialog
+          key={editing.sub}
+          member={editing}
+          actorBase={actorRole.base}
+          roles={roles}
+          onSave={async (input) => {
+            try {
+              await api.changeRoles(scope, editing.sub, input);
+              setNotice(null);
+            } catch (error) {
+              // It may have been saved: the page says so, over the list it reads again.
+              if (!isSlowAnswer(error)) throw error;
+              setNotice(changeNotice(error, scopeMembersErrorMessage));
+            } finally {
+              reload("fresh");
+            }
+          }}
+          onClose={() => setEditing(null)}
         />
       )}
       <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />

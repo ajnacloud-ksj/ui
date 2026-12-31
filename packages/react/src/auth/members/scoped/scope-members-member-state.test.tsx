@@ -30,6 +30,7 @@ function api(me: Me) {
     audit: vi.fn(),
     invite: vi.fn(),
     changeRole: vi.fn(),
+    changeRoles: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),
     roleVersions: vi.fn(),
