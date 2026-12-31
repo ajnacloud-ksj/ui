@@ -50,7 +50,6 @@ import {
   can,
   checkScope,
   ScopeContractError,
-  stepUpFresh,
   validateMembers,
 } from "./scope-rules";
 import { STEP_UP_TICK_MS, systemClock, useClock } from "./use-clock";
@@ -131,9 +130,8 @@ export interface ScopeMembersScreenProps {
   openHref?: string;
   /** The clock in epoch seconds; a prop so tests can set it. */
   nowSeconds?: () => number;
-  /** The host's way to sign in again and come back to this page. When given, the
-   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
-   *  Without it, the banner has no button. */
+  /** The host's way to sign in again and come back to this page: the button of a change the
+   *  server refused for an old sign-in (403 reauth). Without it, the notice has no button. */
   onSignInAgain?: () => void;
 }
 
@@ -542,6 +540,11 @@ export function ScopeMembersScreen({
       data-testid="scope-members-notice"
       data-error-code={notice.code ?? undefined}
       title={notice.text}
+      action={
+        notice.code === "reauth" && onSignInAgain ? (
+          <Banner.Action onClick={onSignInAgain}>Sign in again</Banner.Action>
+        ) : undefined
+      }
     />
   );
 
@@ -622,7 +625,6 @@ export function ScopeMembersScreen({
       </section>
     );
 
-  const fresh = stepUpFresh(me, now);
   const actorRole = roles.find((r) => r.name === me.role_name);
   const problems = validateMembers(members, roles);
   const broken = new Set(problems.map((p) => p.sub));
@@ -718,7 +720,7 @@ export function ScopeMembersScreen({
         actions={
           can(me, "members.invite") && (
             <Button
-              disabled={!fresh || !actorRole}
+              disabled={!actorRole}
               onClick={() => setInviting(true)}
               data-testid="scope-members-invite"
             >
@@ -745,20 +747,6 @@ export function ScopeMembersScreen({
           variant="destructive"
           data-testid="scope-members-actor-role-unknown"
           title={`Your own role (${me.role_name}) is not defined here: no change is offered.`}
-        />
-      )}
-      {!fresh && (
-        <Banner
-          variant="warning"
-          data-testid="scope-members-reauth"
-          title={scopeMembersErrorMessage(new ScopeMembersError("reauth"))}
-          action={
-            onSignInAgain ? (
-              <Banner.Action onClick={onSignInAgain}>
-                Sign in again
-              </Banner.Action>
-            ) : undefined
-          }
         />
       )}
       {problems.length > 0 && (
@@ -890,7 +878,6 @@ export function ScopeMembersScreen({
                   roleColumn={page.roleColumn}
                   nameOf={nameOf}
                   readOnly={broken.has(m.sub) || !actorRole}
-                  fresh={fresh}
                   now={now}
                   ask={ask}
                   onEditRoles={setEditing}
@@ -1002,8 +989,13 @@ export function ScopeMembersScreen({
               await api.changeRoles(scope, editing.sub, input);
               setNotice(null);
             } catch (error) {
-              // It may have been saved: the page says so, over the list it reads again.
-              if (!isSlowAnswer(error)) throw error;
+              // The page says it, not the dialog: it may have been saved (check the list), or
+              // it needs a new sign-in (the notice has the button).
+              if (
+                !isSlowAnswer(error) &&
+                scopeMembersErrorCode(error) !== "reauth"
+              )
+                throw error;
               setNotice(changeNotice(error, scopeMembersErrorMessage));
             } finally {
               reload("fresh");

@@ -150,14 +150,6 @@ describe("an org manager on an app's Members page (no app role)", () => {
     await show(fakeApi(new ScopeMembersError("not_member", 404)));
     expect(byId("scope-members-not-member")).toBeTruthy();
   });
-
-  it("the org's sign-in window decides the step-up (an old sign-in disables the changes)", async () => {
-    await show(fakeApi({ ...orgMe("owner", MANAGE), step_up_until: NOW - 1 }));
-    expect(
-      (screen.getByTestId("scope-members-invite") as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-  });
 });
 
 describe("accept the invitation (POST /v1/scopes/<scope>/invites/accept)", () => {

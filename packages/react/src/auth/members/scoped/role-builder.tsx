@@ -21,18 +21,17 @@ import {
   scopeMembersErrorMessage,
 } from "./scope-api";
 import type { BaseRole, Me, RoleDefinition, ScopeId } from "./scope-contract";
-import { can, scopeParts, stepUpFresh } from "./scope-rules";
-import { systemClock, useClock } from "./use-clock";
+import { can, scopeParts } from "./scope-rules";
 
 export interface RoleBuilderProps {
   api: ScopeMembersApi;
   /** An APP scope id exactly as `GET /v1/scopes` gave it: roles are defined per app. */
   scope: ScopeId;
   label: string;
+  /** Not used any more: no change waits for a clock. */
   nowSeconds?: () => number;
-  /** The host's way to sign in again and come back to this page. When given, the
-   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
-   *  Without it, the banner has no button. */
+  /** The host's way to sign in again: the button of a save the server refused for an old
+   *  sign-in (403 reauth). */
   onSignInAgain?: () => void;
 }
 
@@ -121,7 +120,6 @@ export function RoleBuilder({
   api,
   scope,
   label,
-  nowSeconds = systemClock,
   onSignInAgain,
 }: RoleBuilderProps) {
   const target = appNsOf(scope);
@@ -132,8 +130,10 @@ export function RoleBuilder({
   const [editing, setEditing] = useState<RoleDefinition | "new" | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const now = useClock(nowSeconds);
+  const [notice, setNotice] = useState<{
+    text: string;
+    reauth: boolean;
+  } | null>(null);
 
   const reload = useCallback(() => {
     if (!appNs || !appOrg) return;
@@ -180,7 +180,6 @@ export function RoleBuilder({
 
   const { me, roles, menu } = load.data;
   const canDefine = me !== null && can(me, ROLE_DEFINE_CAPABILITY);
-  const fresh = me !== null && stepUpFresh(me, now);
   const actorBase: BaseRole | undefined = me
     ? roles.find((r) => r.name === me.role_name)?.base
     : undefined;
@@ -203,7 +202,14 @@ export function RoleBuilder({
           setNotice(null);
           setEditing(null);
         } catch (error) {
-          setNotice(scopeMembersErrorMessage(error));
+          const reauth =
+            error instanceof ScopeMembersError && error.code === "reauth";
+          setNotice({
+            text: reauth
+              ? "Sign in again to change roles: this change needs a more recent sign-in."
+              : scopeMembersErrorMessage(error),
+            reauth,
+          });
         }
         reload();
       },
@@ -215,7 +221,7 @@ export function RoleBuilder({
         <h2 className="text-lg font-semibold">{title}</h2>
         {canDefine && (
           <Button
-            disabled={!fresh || !actorBase || editing !== null}
+            disabled={!actorBase || editing !== null}
             onClick={() => setEditing("new")}
             data-testid="role-builder-new"
           >
@@ -237,20 +243,6 @@ export function RoleBuilder({
           title={`You are not a member of ${label}: the roles are shown read-only.`}
         />
       )}
-      {canDefine && !fresh && (
-        <Banner
-          variant="warning"
-          data-testid="role-builder-reauth"
-          title="Sign in again to change roles: admin changes need a sign-in from the last hour."
-          action={
-            onSignInAgain ? (
-              <Banner.Action onClick={onSignInAgain}>
-                Sign in again
-              </Banner.Action>
-            ) : undefined
-          }
-        />
-      )}
       {stale.length > 0 && (
         <Banner
           variant="destructive"
@@ -265,7 +257,14 @@ export function RoleBuilder({
         <Banner
           variant="destructive"
           data-testid="role-builder-notice"
-          title={notice}
+          title={notice.text}
+          action={
+            notice.reauth && onSignInAgain ? (
+              <Banner.Action onClick={onSignInAgain}>
+                Sign in again
+              </Banner.Action>
+            ) : undefined
+          }
         />
       )}
       <Table>
@@ -309,7 +308,7 @@ export function RoleBuilder({
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={!fresh || editing !== null}
+                        disabled={editing !== null}
                         onClick={() => setEditing(r)}
                         data-testid={`role-${r.name}-edit`}
                       >
@@ -343,7 +342,6 @@ export function RoleBuilder({
           actorBase={actorBase}
           role={editing === "new" ? null : editing}
           existingNames={roles.map((r) => r.name)}
-          fresh={fresh}
           onSave={(draft) => save(editing === "new" ? null : editing, draft)}
           onCancel={() => setEditing(null)}
         />

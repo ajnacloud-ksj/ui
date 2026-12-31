@@ -81,7 +81,7 @@ const MESSAGES: Record<
 > = {
   sign_in_required: SIGN_IN_ENDED_MESSAGE,
   reauth:
-    "Sign in again to change the settings: a change needs a sign-in from the last hour.",
+    "Sign in again to change the settings: this change needs a more recent sign-in.",
   forbidden: "You do not have the permission to change the settings here.",
   version_conflict:
     "Someone else changed the settings at the same time. Refresh, then try again.",

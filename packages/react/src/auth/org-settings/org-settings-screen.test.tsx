@@ -221,11 +221,11 @@ describe("changes", () => {
     ).toContain("Someone else changed");
   });
 
-  it("offers no change once the step-up window is over", async () => {
+  it("waits for no recent sign-in", async () => {
     await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
-    expect(byId("org-settings-reauth")).not.toBeNull();
-    expect(input("org-settings-name").readOnly).toBe(true);
-    expect(byId("org-settings-save")).toBeNull();
+    expect(screen.queryByText(/Sign in again/)).toBeNull();
+    expect(input("org-settings-name").readOnly).toBe(false);
+    expect(byId("org-settings-save")).not.toBeNull();
   });
 });
 
@@ -234,29 +234,33 @@ it("never says the internal word on the screen", async () => {
   expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
 });
 
-describe("the step-up banner's Sign in again action (the host's)", () => {
-  it("shows a Sign in again button when the host gives onSignInAgain, and calls it", async () => {
+describe("a change the server refuses for an old sign-in (403 reauth)", () => {
+  it("offers the host's Sign in again", async () => {
     const onSignInAgain = vi.fn();
+    const api = fakeApi(ADMIN, {
+      ...SETTINGS,
+      source: { ...SETTINGS.source, primary_color: "org" },
+    });
+    vi.mocked(api.save).mockRejectedValueOnce(
+      new OrgSettingsError("reauth", 403),
+    );
     render(
       <OrgSettingsScreen
-        api={fakeApi({ ...ADMIN, step_up_until: NOW - 1 })}
+        api={api}
         scope={SCOPE}
         label="Acme"
-        nowSeconds={() => NOW}
         onSignInAgain={onSignInAgain}
       />,
     );
-    const banner = await screen.findByTestId("org-settings-reauth");
     await userEvent.click(
-      within(banner).getByRole("button", { name: "Sign in again" }),
+      await screen.findByTestId("org-settings-clear-primary_color"),
+    );
+    await confirm();
+    const notice = await screen.findByTestId("org-settings-notice");
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Sign in again" }),
     );
     expect(onSignInAgain).toHaveBeenCalledTimes(1);
-  });
-
-  it("without the prop the banner has no button (as before)", async () => {
-    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
-    const banner = screen.getByTestId("org-settings-reauth");
-    expect(within(banner).queryByRole("button")).toBeNull();
   });
 });
 

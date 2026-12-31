@@ -83,9 +83,7 @@ describe("the page, as the approved v3 board", () => {
       screen.getByRole("heading", { level: 1, name: "Settings of Acme" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(
-        /A change needs the settings permission and a sign-in from the last hour/,
-      ),
+      screen.getByText(/A change needs the settings permission\.$/),
     ).toBeTruthy();
     expect(tab("Settings").getAttribute("aria-selected")).toBe("true");
     expect(tab("Activity")).toBeTruthy();
