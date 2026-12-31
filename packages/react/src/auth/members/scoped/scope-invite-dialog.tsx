@@ -18,6 +18,7 @@ import {
   INVITE_DAYS,
   type InviteInput,
   type RoleDefinition,
+  type ScopeId,
 } from "./scope-contract";
 import { leastRole } from "./scope-rules";
 
@@ -33,8 +34,7 @@ interface ScopeInviteDialogProps {
   open: boolean;
   actorBase: BaseRole;
   roles: readonly RoleDefinition[];
-  /** An app's invitation may name its owner role; an organisation's owner has its own flow. */
-  inApp: boolean;
+  scope: ScopeId;
   onOpenChange: (open: boolean) => void;
   /** Called with a complete, valid invite; the screen confirms it before sending. */
   onSubmit: (input: InviteInput) => void;
@@ -48,12 +48,12 @@ export function ScopeInviteDialog({
   open,
   actorBase,
   roles,
-  inApp,
+  scope,
   onOpenChange,
   onSubmit,
 }: ScopeInviteDialogProps) {
   const id = useId();
-  const offered = invitableRoles(actorBase, roles, inApp);
+  const offered = invitableRoles(scope, actorBase, roles);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(leastRole(offered)?.name ?? "");
   const [days, setDays] = useState(String(INVITE_DAYS.default));
@@ -104,7 +104,9 @@ export function ScopeInviteDialog({
             >
               {offered.map((r) => (
                 <option key={r.name} value={r.name}>
-                  {severalRoles(roles) ? roleLabel(roles, r.name) : r.name}
+                  {severalRoles(scope, roles)
+                    ? roleLabel(roles, r.name)
+                    : r.name}
                 </option>
               ))}
             </select>

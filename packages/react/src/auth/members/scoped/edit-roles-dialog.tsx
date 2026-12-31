@@ -13,11 +13,9 @@ import {
 
 import { roleDeltas, roleEditor, roleLabel } from "./role-sets";
 import {
-  isSlowAnswer,
   ScopeMembersError,
   scopeMembersErrorCode,
   scopeMembersErrorMessage,
-  SLOW_CHANGE_MESSAGE,
 } from "./scope-api";
 import type {
   BaseRole,
@@ -122,7 +120,7 @@ export function EditRolesDialog({
             </div>
           )}
           <div aria-live="polite" className="text-sm">
-            {none && (
+            {none && changes.length > 0 && (
               <p className="m-0 text-ajna-destructive-text">
                 Keep at least one role. To end all access here, remove the
                 person.
@@ -134,9 +132,7 @@ export function EditRolesDialog({
                 data-testid="edit-roles-refusal"
                 data-error-code={scopeMembersErrorCode(refusal)}
               >
-                {isSlowAnswer(refusal)
-                  ? SLOW_CHANGE_MESSAGE
-                  : scopeMembersErrorMessage(refusal)}
+                {scopeMembersErrorMessage(refusal)}
               </p>
             )}
           </div>

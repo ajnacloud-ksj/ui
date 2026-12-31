@@ -106,38 +106,47 @@ export function RoleActionsTable({
           {`${label} has not listed its own actions yet, so only the general ones show.`}
         </p>
       )}
-      <Table>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head scope="col">Action</Table.Head>
-            {roles.map((r) => (
-              <Table.Head key={r.name} scope="col">
-                {roleLabel(roles, r.name)}
-              </Table.Head>
-            ))}
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {roleActions(roles, menu.items).map((action) => (
-            <Table.Row
-              key={action.name}
-              data-testid={`role-action-${action.name}`}
-            >
-              <Table.Head scope="row" className="whitespace-normal">
-                {action.label}
-              </Table.Head>
+      <div
+        role="region"
+        aria-label={`What each role allows in ${label}`}
+        // A keyboard user scrolls the columns that do not fit.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        className="overflow-x-auto"
+      >
+        <Table aria-label={`Roles of ${label}`}>
+          <Table.Header>
+            <Table.Row>
+              <Table.Head scope="col">Action</Table.Head>
               {roles.map((r) => (
-                <Table.Cell key={r.name}>
-                  <Mark on={action.roles.has(r.name)} />
-                  <span className="sr-only">
-                    {action.roles.has(r.name) ? "Yes" : "No"}
-                  </span>
-                </Table.Cell>
+                <Table.Head key={r.name} scope="col">
+                  {roleLabel(roles, r.name)}
+                </Table.Head>
               ))}
             </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
+          </Table.Header>
+          <Table.Body>
+            {roleActions(roles, menu.items).map((action) => (
+              <Table.Row
+                key={action.name}
+                data-testid={`role-action-${action.name}`}
+              >
+                <Table.Head scope="row" className="whitespace-normal">
+                  {action.label}
+                </Table.Head>
+                {roles.map((r) => (
+                  <Table.Cell key={r.name}>
+                    <Mark on={action.roles.has(r.name)} />
+                    <span className="sr-only">
+                      {action.roles.has(r.name) ? "Yes" : "No"}
+                    </span>
+                  </Table.Cell>
+                ))}
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table>
+      </div>
     </div>
   );
 }

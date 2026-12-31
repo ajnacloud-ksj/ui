@@ -13,6 +13,7 @@ const PLATFORM_ACTIONS: readonly (readonly [string, string])[] = [
   ["scope.read", "Open the app and see its data"],
   ["data.write", "Change general data"],
   ["members.invite", "Manage members"],
+  ["owners.manage", "Add and change owners"],
   ["settings.write", "Change the app's settings"],
   ["data.import", "Import data"],
   ["data.export", "Export data"],

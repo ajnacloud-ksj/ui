@@ -776,7 +776,7 @@ export function ScopeMembersScreen({
       )}
       {noticeBanner}
       <Tabs value={tab} onValueChange={(next) => openTab(next as Tab)}>
-        <TabsList variant="underline" aria-label="Members and activity">
+        <TabsList variant="underline" aria-label="Members, roles and activity">
           <TabsTrigger value="members">
             Members{" "}
             <span className="font-normal text-ajna-muted-foreground">
@@ -986,7 +986,7 @@ export function ScopeMembersScreen({
           open
           actorBase={actorRole.base}
           roles={roles}
-          inApp={inApp}
+          scope={scope}
           onOpenChange={setInviting}
           onSubmit={invite}
         />
@@ -1001,6 +1001,10 @@ export function ScopeMembersScreen({
             try {
               await api.changeRoles(scope, editing.sub, input);
               setNotice(null);
+            } catch (error) {
+              // It may have been saved: the page says so, over the list it reads again.
+              if (!isSlowAnswer(error)) throw error;
+              setNotice(changeNotice(error, scopeMembersErrorMessage));
             } finally {
               reload("fresh");
             }

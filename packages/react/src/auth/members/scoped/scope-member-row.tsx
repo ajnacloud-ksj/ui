@@ -4,7 +4,7 @@ import { DropdownMenu } from "@/components/dropdown-menu";
 
 import type { ConfirmRequest } from "./confirm-dialog";
 import { ago, initials, inviteEnds, seconds } from "./member-time";
-import { hasOwnEntry, heldRoles, roleLabel, severalRoles } from "./role-sets";
+import { heldRoles, roleLabel, severalRoles } from "./role-sets";
 import type { ScopeMembersApi } from "./scope-api";
 import type {
   BaseRole,
@@ -70,7 +70,7 @@ export function ScopeMemberRow({
   ask,
   onEditRoles,
 }: ScopeMemberRowProps) {
-  const several = severalRoles(roles);
+  const several = severalRoles(scope, roles);
   const held = heldRoles(m);
   // The page's own rule (the server decides again): nobody above you, by any role they hold.
   const notAbove =
@@ -80,11 +80,7 @@ export function ScopeMemberRow({
       return base === undefined || roleRank(base) <= roleRank(actorBase);
     });
   const canEditRoles =
-    several &&
-    !readOnly &&
-    can(me, "members.role.assign") &&
-    notAbove &&
-    hasOwnEntry(m);
+    several && !readOnly && can(me, "members.role.assign") && notAbove;
   const offered = actorBase ? assignableRoles(actorBase, roles) : [];
   const canChangeRole =
     !several &&

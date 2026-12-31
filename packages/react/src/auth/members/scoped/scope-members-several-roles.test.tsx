@@ -98,11 +98,11 @@ function fakeApi(member: Membership, roles = ROLES) {
   } satisfies ScopeMembersApi;
 }
 
-async function show(api: ScopeMembersApi) {
+async function show(api: ScopeMembersApi, scope = SCOPE) {
   render(
     <ScopeMembersScreen
       api={api}
-      scope={SCOPE}
+      scope={scope}
       label="Taksha AI"
       nowSeconds={() => NOW}
     />,
@@ -185,6 +185,31 @@ describe("a person with several roles", () => {
     expect(screen.queryByTestId("scope-member-asha-edit-roles")).toBeNull();
   });
 
+  it("can be given a first role of their own when the others are inherited", async () => {
+    const api = fakeApi(
+      asha([{ role: "developer", origin: "org" }], "developer"),
+    );
+    await show(api);
+    const dialog = await openEditor();
+    expect(dialog.textContent).not.toContain("Keep at least one role.");
+    await tick("analyst");
+    await save();
+    await waitFor(() => expect(api.changeRoles).toHaveBeenCalledTimes(1));
+  });
+
+  it("closes on a slow answer, and the page says to check the list", async () => {
+    const api = fakeApi(asha(direct("admin", "analyst")));
+    api.changeRoles.mockRejectedValueOnce(new ScopeMembersError("network"));
+    await show(api);
+    await openEditor();
+    await tick("analyst");
+    await save();
+    expect(
+      (await screen.findByTestId("scope-members-notice")).textContent,
+    ).toContain("Check the list below");
+    expect(screen.queryByTestId("edit-roles")).toBeNull();
+  });
+
   it("asks again before lowering your own access, and says a refusal in words", async () => {
     const api = fakeApi(asha(direct("admin", "analyst")));
     api.changeRoles.mockRejectedValueOnce(
@@ -219,6 +244,26 @@ describe("a cell with one role per person", () => {
     await userEvent.click(screen.getByTestId("scope-member-asha-actions"));
     await screen.findByTestId("scope-member-asha-role-viewer");
     expect(screen.queryByTestId("scope-member-asha-edit-roles")).toBeNull();
+  });
+});
+
+describe("the platform, one role per person whatever its roles list says", () => {
+  it("keeps the role menu, and an owner can still be invited", async () => {
+    const api = fakeApi(asha(direct("member"), "member"));
+    api.me.mockResolvedValue({
+      ...ADMIN,
+      scope: "platform",
+      role_name: "owner",
+    });
+    await show(api, "platform");
+    await userEvent.click(screen.getByTestId("scope-member-asha-actions"));
+    await screen.findByTestId("scope-member-asha-role-admin");
+    expect(screen.queryByTestId("scope-member-asha-edit-roles")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByTestId("scope-members-invite"));
+    const offered =
+      await screen.findByTestId<HTMLSelectElement>("scope-invite-role");
+    expect([...offered.options].map((o) => o.value)).toContain("owner");
   });
 });
 

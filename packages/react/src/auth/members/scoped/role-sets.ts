@@ -10,14 +10,22 @@ import type {
   Membership,
   RoleDefinition,
   RoleDelta,
+  ScopeId,
 } from "./scope-contract";
-import { assignableRoles } from "./scope-rules";
+import { assignableRoles, checkScope } from "./scope-rules";
 
 const DIRECT = "direct";
 const GIVEN_HERE = "members";
 
-export function severalRoles(roles: readonly RoleDefinition[]): boolean {
-  return roles.some((r) => r.assign_via !== undefined);
+/** The platform always holds one role per person, whatever its roles list says. */
+export function severalRoles(
+  scope: ScopeId,
+  roles: readonly RoleDefinition[],
+): boolean {
+  return (
+    checkScope(scope) !== "platform" &&
+    roles.some((r) => r.assign_via !== undefined)
+  );
 }
 
 /** Every role the person holds here; a row without `roles` holds its one `role_name`. */
@@ -46,16 +54,18 @@ export function editableRoles(
   );
 }
 
-/** The roles an invitation may name: those given here and, in an app, its owner role. */
+/** The roles an invitation may name: those given here and, in an app, its owner role (an
+ *  organisation's owner is added in its own flow). */
 export function invitableRoles(
+  scope: ScopeId,
   actorBase: BaseRole,
   roles: readonly RoleDefinition[],
-  inApp: boolean,
 ): RoleDefinition[] {
   const offered = assignableRoles(actorBase, roles);
-  if (!severalRoles(roles)) return offered;
+  if (!severalRoles(scope, roles)) return offered;
+  const owner = checkScope(scope) === "app";
   return offered.filter(
-    (r) => r.assign_via === GIVEN_HERE || (inApp && r.assign_via === "owner"),
+    (r) => r.assign_via === GIVEN_HERE || (owner && r.assign_via === "owner"),
   );
 }
 
@@ -106,11 +116,6 @@ export function roleEditor(
     })),
     keptDirect: kept.filter((h) => h.origin === DIRECT).length,
   };
-}
-
-/** A role change needs an entry of the person's own here: it cannot make one. */
-export function hasOwnEntry(member: Membership): boolean {
-  return heldRoles(member).some((h) => h.origin === DIRECT);
 }
 
 /** ONE save: what was ticked, then what was cleared. A role not touched is never named. */
