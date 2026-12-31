@@ -76,7 +76,7 @@ export type ScopeClientCode =
 const MESSAGES: Record<Exclude<ScopeClientCode, "unexpected">, string> = {
   sign_in_required: SIGN_IN_ENDED_MESSAGE,
   reauth:
-    "Sign in again to change members: admin changes need a sign-in from the last hour.",
+    "Sign in again to change members: this change needs a more recent sign-in.",
   forbidden: "You do not have the permission to do this here.",
   version_conflict:
     "Someone else changed this at the same time. Refresh, then try again.",

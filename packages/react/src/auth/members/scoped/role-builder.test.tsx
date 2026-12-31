@@ -307,11 +307,11 @@ describe("compose a role", () => {
     expect(button("role-editor-save").disabled).toBe(false);
   });
 
-  it("disables every change once the step-up window is over", async () => {
+  it("waits for no recent sign-in", async () => {
     await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
-    expect(byId("role-builder-reauth")).not.toBeNull();
-    expect(button("role-builder-new").disabled).toBe(true);
-    expect(button("role-picker-edit").disabled).toBe(true);
+    expect(screen.queryByText(/Sign in again/)).toBeNull();
+    expect(button("role-builder-new").disabled).toBe(false);
+    expect(button("role-picker-edit").disabled).toBe(false);
   });
 });
 
@@ -333,34 +333,38 @@ it("never says the internal word on the screen", async () => {
   expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
 });
 
-describe("the step-up banner's Sign in again action (the host's)", () => {
-  it("shows a Sign in again button when the host gives onSignInAgain, and calls it", async () => {
+describe("a save the server refuses for an old sign-in (403 reauth)", () => {
+  it("says roles, not members, and offers the host's Sign in again", async () => {
     const onSignInAgain = vi.fn();
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.putRole).mockRejectedValueOnce(
+      new ScopeMembersError("reauth", 403),
+    );
     render(
       <RoleBuilder
-        api={fakeApi({ ...ADMIN, step_up_until: NOW - 1 })}
+        api={api}
         scope={SCOPE}
         label="Pharma QR"
-        nowSeconds={() => NOW}
         onSignInAgain={onSignInAgain}
       />,
     );
-    const banner = await screen.findByTestId("role-builder-reauth");
+    await userEvent.click(await screen.findByTestId("role-builder-new"));
+    await userEvent.type(screen.getByTestId("role-editor-name"), "packer");
+    await userEvent.click(button("role-editor-save"));
     await userEvent.click(
-      within(banner).getByRole("button", { name: "Sign in again" }),
+      await screen.findByTestId("scope-members-confirm-ok"),
+    );
+    const notice = await screen.findByTestId("role-builder-notice");
+    expect(notice.textContent).toContain("Sign in again to change roles");
+    expect(notice.textContent).not.toContain("members");
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Sign in again" }),
     );
     expect(onSignInAgain).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("Roles words (the coordinator's two text fixes)", () => {
-  it("the step-up banner says roles, not members", async () => {
-    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
-    const text = byId("role-builder-reauth")?.textContent ?? "";
-    expect(text).toContain("Sign in again to change roles");
-    expect(text).not.toContain("members");
-  });
-
   it("shows each role's name capitalised, as on the Members page", async () => {
     await show(fakeApi(ADMIN));
     expect(byId("role-picker")?.textContent).toContain("Picker");

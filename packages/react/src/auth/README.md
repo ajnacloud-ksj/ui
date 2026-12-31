@@ -90,7 +90,7 @@ const api = scopeMembersApi({ apiBase: "/api", env: "dev" });
 - `can()` reads only the capability list of `GET /v1/scopes/{scope}/me`. It never tests a role name.
 - An invite offers only roles up to the actor's own, preselects the least one, and preselects an expiry of 7 days (1 to 14 days; always sent).
 - Every change is confirmed first. The confirmation says the change is recorded in the audit trail.
-- Admin changes need a fresh sign-in (`step_up_until`). The screen checks it every `STEP_UP_TICK_MS` and on window focus.
+- No change waits for a recent sign-in on this side (owner decision 2026-11-21). The server decides: a 403 `reauth` is a notice with the host's "Sign in again".
 - An unknown role or status, and every error code, is its own visible state. A code outside the contract is shown by name.
 
 ### The role builder: `RoleBuilder`

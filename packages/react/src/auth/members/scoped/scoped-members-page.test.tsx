@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ScopeMembersApi } from "./scope-api";
+import { type ScopeMembersApi, ScopeMembersError } from "./scope-api";
 import type {
   Me,
   Membership,
@@ -471,13 +471,12 @@ describe("PR 5: older activity, names, and (you)", () => {
 });
 
 describe("ScopedMembers passes onSignInAgain to the screen", () => {
-  it("the step-up banner's button calls the host", async () => {
+  it("the button of a change refused for an old sign-in calls the host", async () => {
     const onSignInAgain = vi.fn();
     const api = fakeApi();
-    vi.mocked(api.me).mockImplementation(async (scope: string) => ({
-      ...me(scope),
-      step_up_until: NOW - 1,
-    }));
+    vi.mocked(api.remove).mockRejectedValue(
+      new ScopeMembersError("reauth", 403),
+    );
     render(
       <ScopedMembers
         api={api}
@@ -486,9 +485,17 @@ describe("ScopedMembers passes onSignInAgain to the screen", () => {
         onSignInAgain={onSignInAgain}
       />,
     );
-    const banner = await screen.findByTestId("scope-members-reauth");
+    await screen.findByText("ravi@acme.example");
     await userEvent.click(
-      within(banner).getByRole("button", { name: "Sign in again" }),
+      screen.getByRole("button", { name: "Actions for ravi@acme.example" }),
+    );
+    await userEvent.click(await screen.findByText(/^Remove from/));
+    await userEvent.click(
+      await screen.findByTestId("scope-members-confirm-ok"),
+    );
+    const notice = await screen.findByTestId("scope-members-notice");
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Sign in again" }),
     );
     expect(onSignInAgain).toHaveBeenCalledTimes(1);
   });

@@ -1,6 +1,5 @@
 import {
-  act,
-  fireEvent,
+  cleanup,
   render,
   screen,
   waitFor,
@@ -11,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type ScopeMembersApi, ScopeMembersError } from "./scope-api";
 import type { Me, Membership, RoleDefinition } from "./scope-contract";
-import { ScopeMembersScreen, STEP_UP_TICK_MS } from "./scope-members-screen";
+import { ScopeMembersScreen } from "./scope-members-screen";
 
 const SCOPE = "org:acme";
 const NOW = 1_800_000_000;
@@ -434,32 +433,14 @@ describe("explicit states, never a fallback", () => {
     expect(api.me).not.toHaveBeenCalled();
   });
 
-  it("disables every admin action once the step-up window is over", async () => {
-    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
-    expect(byId("scope-members-reauth")).not.toBeNull();
-    for (const id of ["scope-members-invite", "scope-member-ana-actions"])
-      expect(off(id), id).toBe(true);
-  });
-
-  it("disables them when the window ends on its own: a timer, and on focus", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    await show(fakeApi({ ...ADMIN, step_up_until: NOW + 10 }));
-    expect(off("scope-member-ana-actions")).toBe(false);
-    clock = NOW + 11;
-    await act(async () => {
-      vi.advanceTimersByTime(STEP_UP_TICK_MS);
-    });
-    expect(byId("scope-members-reauth")).not.toBeNull();
-    expect(off("scope-member-ana-actions")).toBe(true);
-  });
-
-  it("re-checks the window when the window gets focus", async () => {
-    await show(fakeApi({ ...ADMIN, step_up_until: NOW + 10 }));
-    clock = NOW + 11;
-    await act(async () => {
-      fireEvent.focus(window);
-    });
-    expect(off("scope-member-ana-actions")).toBe(true);
+  it("waits for no recent sign-in: an old or absent step_up_until changes nothing", async () => {
+    for (const step_up_until of [NOW - 1, undefined]) {
+      await show(fakeApi({ ...ADMIN, step_up_until }));
+      expect(screen.queryByText(/Sign in again/)).toBeNull();
+      for (const id of ["scope-members-invite", "scope-member-ana-actions"])
+        expect(off(id), id).toBe(false);
+      cleanup();
+    }
   });
 });
 
@@ -468,43 +449,40 @@ it("never says the internal word on the screen", async () => {
   expect(document.body.textContent?.toLowerCase()).not.toContain("tenant");
 });
 
-describe("the step-up banner's Sign in again action (the host's)", () => {
-  it("shows a Sign in again button when the host gives onSignInAgain, and calls it", async () => {
-    const onSignInAgain = vi.fn();
+describe("a change the server refuses for an old sign-in (403 reauth)", () => {
+  const refuse = async (onSignInAgain?: () => void) => {
+    const api = fakeApi(ADMIN);
+    vi.mocked(api.remove).mockRejectedValueOnce(
+      new ScopeMembersError("reauth", 403),
+    );
     render(
       <ScopeMembersScreen
-        api={fakeApi({ ...ADMIN, step_up_until: NOW - 1 })}
+        api={api}
         scope={SCOPE}
         label="Acme"
         nowSeconds={nowSeconds}
         onSignInAgain={onSignInAgain}
       />,
     );
-    const banner = await screen.findByTestId("scope-members-reauth");
+    await screen.findByRole("list", { name: "Members" });
+    await openMenu("ana");
+    await userEvent.click(await screen.findByTestId("scope-member-ana-remove"));
+    await confirm();
+    return screen.findByTestId("scope-members-notice");
+  };
+
+  it("says so, with the host's Sign in again", async () => {
+    const onSignInAgain = vi.fn();
+    const notice = await refuse(onSignInAgain);
+    expect(notice.textContent).toContain("Sign in again to change members");
     await userEvent.click(
-      within(banner).getByRole("button", { name: "Sign in again" }),
+      within(notice).getByRole("button", { name: "Sign in again" }),
     );
     expect(onSignInAgain).toHaveBeenCalledTimes(1);
   });
 
-  it("without the prop the banner has no button (as before)", async () => {
-    await show(fakeApi({ ...ADMIN, step_up_until: NOW - 1 }));
-    const banner = screen.getByTestId("scope-members-reauth");
-    expect(within(banner).queryByRole("button")).toBeNull();
-  });
-
-  it("no banner, so no button, while the sign-in is recent", async () => {
-    render(
-      <ScopeMembersScreen
-        api={fakeApi(ADMIN)}
-        scope={SCOPE}
-        label="Acme"
-        nowSeconds={nowSeconds}
-        onSignInAgain={() => undefined}
-      />,
-    );
-    await screen.findByRole("list", { name: "Members" });
-    expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull();
+  it("has no button without the host's way", async () => {
+    expect(within(await refuse()).queryByRole("button")).toBeNull();
   });
 });
 

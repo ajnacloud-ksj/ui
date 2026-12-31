@@ -23,8 +23,6 @@ interface RoleEditorProps {
   /** The role being changed, or null for a new one. */
   role: RoleDefinition | null;
   existingNames: readonly string[];
-  /** False once the step-up window is over: saving is disabled. */
-  fresh: boolean;
   onSave: (draft: RoleDraft) => void;
   onCancel: () => void;
 }
@@ -40,7 +38,6 @@ export function RoleEditor({
   actorBase,
   role,
   existingNames,
-  fresh,
   onSave,
   onCancel,
 }: RoleEditorProps) {
@@ -194,7 +191,7 @@ export function RoleEditor({
       )}
       <div className="flex gap-2">
         <Button
-          disabled={!fresh || problems.length > 0}
+          disabled={problems.length > 0}
           onClick={() => onSave(draft)}
           data-testid="role-editor-save"
         >

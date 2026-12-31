@@ -45,8 +45,6 @@ interface ScopeMemberRowProps {
   nameOf: (sub: string) => string | undefined;
   /** No action at all: the member's role or status is unknown, or the actor's role is. */
   readOnly: boolean;
-  /** False once the step-up window is over: every action is disabled. */
-  fresh: boolean;
   now: number;
   ask: (request: ConfirmRequest) => void;
   /** Opens "Edit roles" (a cell with several roles per person). */
@@ -65,7 +63,6 @@ export function ScopeMemberRow({
   roleColumn,
   nameOf,
   readOnly,
-  fresh,
   now,
   ask,
   onEditRoles,
@@ -199,7 +196,6 @@ export function ScopeMemberRow({
                   variant="outline"
                   shape="square"
                   aria-label={`Actions for ${m.email}`}
-                  disabled={!fresh}
                   data-testid={`scope-member-${m.sub}-actions`}
                 />
               }
@@ -229,7 +225,6 @@ export function ScopeMemberRow({
                       <DropdownMenu.RadioItem
                         key={r.name}
                         value={r.name}
-                        disabled={!fresh}
                         data-testid={`scope-member-${m.sub}-role-${r.name}`}
                       >
                         {word(r.name)}
@@ -240,7 +235,6 @@ export function ScopeMemberRow({
               )}
               {canEditRoles && (
                 <DropdownMenu.Item
-                  disabled={!fresh}
                   data-testid={`scope-member-${m.sub}-edit-roles`}
                   onClick={() => onEditRoles(m)}
                 >
@@ -252,7 +246,6 @@ export function ScopeMemberRow({
               )}
               {canSuspend && m.status === "suspended" && (
                 <DropdownMenu.Item
-                  disabled={!fresh}
                   data-testid={`scope-member-${m.sub}-resume`}
                   onClick={() =>
                     ask({
@@ -270,7 +263,6 @@ export function ScopeMemberRow({
               )}
               {canSuspend && m.status === "active" && (
                 <DropdownMenu.Item
-                  disabled={!fresh}
                   data-testid={`scope-member-${m.sub}-suspend`}
                   onClick={() =>
                     ask({
@@ -289,7 +281,6 @@ export function ScopeMemberRow({
               {canRemove && (
                 <DropdownMenu.Item
                   variant="destructive"
-                  disabled={!fresh}
                   data-testid={`scope-member-${m.sub}-remove`}
                   onClick={() =>
                     ask({

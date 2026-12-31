@@ -17,8 +17,7 @@ import type {
   Me,
   ScopeId,
 } from "../members/scoped/scope-contract";
-import { can, checkScope, stepUpFresh } from "../members/scoped/scope-rules";
-import { systemClock, useClock } from "../members/scoped/use-clock";
+import { can, checkScope } from "../members/scoped/scope-rules";
 import {
   type OrgSettingsApi,
   OrgSettingsError,
@@ -44,10 +43,10 @@ export interface OrgSettingsScreenProps {
   /** An ORG scope id exactly as `GET /v1/scopes` gave it. */
   scope: ScopeId;
   label: string;
+  /** Not used any more: no change waits for a clock. */
   nowSeconds?: () => number;
-  /** The host's way to sign in again and come back to this page. When given, the
-   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
-   *  Without it, the banner has no button. */
+  /** The host's way to sign in again: the button of a change the server refused for an old
+   *  sign-in (403 reauth). */
   onSignInAgain?: () => void;
   /** The /me answers the host already read in THIS page load (e.g. the portal's org access
    *  gate holds the org's), as for ScopedMembers. The first load uses the answer (or refusal)
@@ -137,7 +136,6 @@ export function OrgSettingsScreen({
   api,
   scope,
   label,
-  nowSeconds = systemClock,
   onSignInAgain,
   knownMe,
 }: OrgSettingsScreenProps) {
@@ -145,7 +143,10 @@ export function OrgSettingsScreen({
   const [load, setLoad] = useState<Load | null>(null);
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    reauth: boolean;
+  } | null>(null);
   const [tabOf, setTabOf] = useState<{ scope: ScopeId; tab: string } | null>(
     null,
   );
@@ -154,7 +155,6 @@ export function OrgSettingsScreen({
     audit: AuditState;
   } | null>(null);
   const auditOpenFor = useRef<ScopeId | null>(null);
-  const now = useClock(nowSeconds);
   const tab = tabOf?.scope === scope ? tabOf.tab : "settings";
   const audit: AuditState =
     auditOf?.scope === scope ? auditOf.audit : { state: "idle" };
@@ -231,8 +231,7 @@ export function OrgSettingsScreen({
 
   const { me, settings } = load.data;
   const stale = unknownSources(settings);
-  const fresh = stepUpFresh(me, now);
-  const editable = can(me, "settings.write") && fresh && stale.length === 0;
+  const editable = can(me, "settings.write") && stale.length === 0;
   const problems = draftProblems(draft);
   const changes = changesOf(settings, draft);
   const changedFields = WRITABLE_FIELDS.filter((f) => f in changes);
@@ -253,7 +252,11 @@ export function OrgSettingsScreen({
           await (action ? action() : api.save(scope, next, settings.version));
           setNotice(null);
         } catch (failure) {
-          setNotice(orgSettingsErrorMessage(failure));
+          setNotice({
+            text: orgSettingsErrorMessage(failure),
+            reauth:
+              failure instanceof OrgSettingsError && failure.code === "reauth",
+          });
         }
         reload("fresh");
       },
@@ -263,7 +266,7 @@ export function OrgSettingsScreen({
     <section aria-label="Org settings" className="space-y-5">
       <PageHeader
         title={title}
-        description="The organisation's name and look, and how its members sign in. A change needs the settings permission and a sign-in from the last hour."
+        description="The organisation's name and look, and how its members sign in. A change needs the settings permission."
       />
       {stale.length > 0 && (
         <Banner
@@ -272,25 +275,18 @@ export function OrgSettingsScreen({
           title={`The platform did not say where these values come from: ${stale.join(", ")}. No change is offered.`}
         />
       )}
-      {can(me, "settings.write") && !fresh && (
+      {notice && (
         <Banner
-          variant="warning"
-          data-testid="org-settings-reauth"
-          title={orgSettingsErrorMessage(new OrgSettingsError("reauth"))}
+          variant="destructive"
+          data-testid="org-settings-notice"
+          title={notice.text}
           action={
-            onSignInAgain ? (
+            notice.reauth && onSignInAgain ? (
               <Banner.Action onClick={onSignInAgain}>
                 Sign in again
               </Banner.Action>
             ) : undefined
           }
-        />
-      )}
-      {notice && (
-        <Banner
-          variant="destructive"
-          data-testid="org-settings-notice"
-          title={notice}
         />
       )}
       <Tabs value={tab} onValueChange={openTab}>
