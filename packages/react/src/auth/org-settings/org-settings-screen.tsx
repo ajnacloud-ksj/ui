@@ -130,7 +130,7 @@ function Problem({ title, message }: { title: string; message: string }) {
 /**
  * ONE Org settings screen for an org admin: name, colour, logo, the door (read-only) and the
  * security option, each with its source. `settings.write` shows the changes; each change is
- * confirmed, needs step-up, and is audited by the server.
+ * confirmed, and is audited by the server.
  */
 export function OrgSettingsScreen({
   api,

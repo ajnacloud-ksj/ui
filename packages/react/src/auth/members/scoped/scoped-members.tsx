@@ -21,9 +21,8 @@ export interface ScopedMembersProps {
   /** The host's picture of the app, beside the title (decoration). */
   media?: ReactNode;
   nowSeconds?: () => number;
-  /** The host's way to sign in again and come back to this page. When given, the
-   *  step-up banner ("Sign in again to …") shows a "Sign in again" button that calls it.
-   *  Without it, the banner has no button. */
+  /** The host's way to sign in again: the button of a change the server refused for an old
+   *  sign-in (403 reauth). Without it, the notice has no button. */
   onSignInAgain?: () => void;
 }
 
