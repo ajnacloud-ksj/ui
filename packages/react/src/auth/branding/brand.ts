@@ -47,6 +47,11 @@ export interface AppBrand {
   name: string;
   /** The app's own image (an asset of the app). Leave it out when the app's mark is an icon. */
   logoUrl?: string | null;
+  /**
+   * The app's own credit words under an organisation's brand ("Powered by" and the product's
+   * name). Without text here, the line is `POWERED_BY_LINE`.
+   */
+  poweredBy?: string | null;
 }
 
 /** The part of the platform's tenant config answer that the brand reads. */
@@ -105,9 +110,9 @@ export interface Brand {
   logoSource: LogoSource | null;
   logoState: BrandLogoState;
   /**
-   * The platform's line (`POWERED_BY_LINE`) for the app's screens, with an organisation's
-   * brand; null without one. What a printed or exported document shows is the app's own
-   * decision: the module has no rule for it.
+   * The credit line under an organisation's brand, for the app's screens and its printed or
+   * exported documents: the app's own words (`app.poweredBy`, trimmed), else `POWERED_BY_LINE`.
+   * Null without an organisation's brand.
    */
   poweredBy: string | null;
 }
@@ -211,7 +216,7 @@ export function resolveBrand(input: ResolveBrandInput): Brand {
       logoUrl: loaded,
       logoSource: "platform",
       logoState: LOGO_STATES[logoLoad],
-      poweredBy: POWERED_BY_LINE,
+      poweredBy: text(app.poweredBy) || POWERED_BY_LINE,
     };
   }
   const ownLogoUrl = text(app.logoUrl) || null;

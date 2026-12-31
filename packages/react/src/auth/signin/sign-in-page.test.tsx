@@ -162,6 +162,25 @@ describe("branding", () => {
     );
   });
 
+  it("keeps the platform's line for every org, app and logo", () => {
+    for (const branding of [
+      CONFIG.branding,
+      { ...CONFIG.branding, appDisplayName: "Another App" },
+      { ...CONFIG.branding, appDisplayName: null },
+      {
+        ...CONFIG.branding,
+        displayName: "Other Org",
+        logoUrl: "https://static.example.test/a.png",
+      },
+    ]) {
+      const { unmount } = renderPage(undefined, { ...CONFIG, branding });
+      expect(screen.getByTestId("signin-secured").textContent).toBe(
+        "Powered by Ajna",
+      );
+      unmount();
+    }
+  });
+
   it("shows a logo only from an https URL, with the org name as its text", () => {
     renderPage(undefined, {
       ...CONFIG,

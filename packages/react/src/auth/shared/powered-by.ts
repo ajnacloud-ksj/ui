@@ -1,5 +1,5 @@
 /**
- * The platform's footer line: ONE text for the sign-in page and for every app's screens. It is
- * the platform's line, so an app does not change it and gives no name for it.
+ * The platform's footer line. The sign-in page always shows it. An app's screens show it under
+ * an organisation's brand only when the app gives no credit words of its own (branding/brand.ts).
  */
 export const POWERED_BY_LINE = "Powered by Ajna";

@@ -183,7 +183,7 @@ forbiddenMessage(refusal.capability, { "app.items.write": "changing items" });
 
 ## `./branding`
 
-One copy of the organisation brand for every app: the logo, the name and the Powered-by line. The module names no app, no organisation, no host and no colour. The app supplies its own name and mark.
+One copy of the organisation brand for every app: the logo, the name and the Powered-by line. The module names no app, no organisation, no host and no colour. The app supplies its own name, its mark and its credit words.
 
 ```tsx
 import { useQuery } from "@tanstack/react-query";
@@ -196,7 +196,11 @@ import {
   useOrgBrand,
 } from "@ajnacloud/ui/branding";
 
-const APP = { name: "Example App", logoUrl: "/example-mark.png" };
+const APP = {
+  name: "Example App",
+  logoUrl: "/example-mark.png",
+  poweredBy: "Powered by Example App",
+};
 const readConfig = (slug: string) => fetchTenantConfig("/api", slug);
 
 function SidebarBrand({ tenant }: { tenant: string }) {
@@ -227,8 +231,9 @@ function SidebarBrand({ tenant }: { tenant: string }) {
 
 The rules:
 
-- **Only a platform logo makes an organisation brand.** `brand.org` is true only when the tenant config answer (`GET /v1/public/tenant/{slug}/config`) has a `logo_url` that passes `safeLogoUrl`. The name is the trimmed `display_name`. Without it, the name is the session's company name, and without that, the tenant id. `brand.poweredBy` is the platform's line, `Powered by Ajna` (`POWERED_BY_LINE`). If the organisation has no name at all, the name is the app's name.
-- **With no platform logo, the brand is the app's own.** `brand.org` is false and `brand.poweredBy` is null. The name is `ownName`, which the app calculates by its own rule. Without `ownName`, the name is the device's saved name, then the app's name. `brand.workspaceName` and `brand.accountName` are the organisation's name for an organisation brand. With no platform logo, they are `ownWorkspaceName` and `ownAccountName`, or the name. `firstText(...values)` and `slugTitle(slug)` help an app to write these inputs in one line.
+- **Only a platform logo makes an organisation brand.** `brand.org` is true only when the tenant config answer (`GET /v1/public/tenant/{slug}/config`) has a `logo_url` that passes `safeLogoUrl`. The name is the trimmed `display_name`. Without it, the name is the session's company name, and without that, the tenant id. If the organisation has no name at all, the name is the app's name.
+- **The credit line under an organisation's brand is the app's own words.** The app passes them one time, in its brand object: `app.poweredBy`, "Powered by" and the product's name. `brand.poweredBy` is that text, trimmed. The app's screens show `brand.poweredBy`, and a printed or exported document shows it too: an app has no second copy of the words. When `app.poweredBy` is absent, empty, white space only or not a string, `brand.poweredBy` is `Powered by Ajna` (`POWERED_BY_LINE`).
+- **With no platform logo, the brand is the app's own.** `brand.org` is false and `brand.poweredBy` is null, with or without `app.poweredBy`. The name is `ownName`, which the app calculates by its own rule. Without `ownName`, the name is the device's saved name, then the app's name. `brand.workspaceName` and `brand.accountName` are the organisation's name for an organisation brand. With no platform logo, they are `ownWorkspaceName` and `ownAccountName`, or the name. `firstText(...values)` and `slugTitle(slug)` help an app to write these inputs in one line.
 - **A logo saved on the device is shown, but it never makes an organisation.** Pass it as `device: { name, logoUrl }`. It must pass `safeLogoUrl` and the load check. If it fails, the app's own mark is shown.
 - **`safeLogoUrl(value, options?)` is the library's one rule for a logo address** (`shared/logo-url.ts`). The sign-in page uses the same rule. It accepts only a written `https://` address with a host, and it returns the parsed address, or null.
   - It refuses a username or password, an `@` before the path, a backslash, a control character, and an address longer than 2,048 characters (`LOGO_URL_MAX_LENGTH`).
@@ -250,7 +255,7 @@ The parts:
 - `BrandLogo` shows `fallback` (the app's own mark, an icon for example) when there is no organisation logo. `plate` puts the image on a light plate for a dark surface. Pass `alt=""` when the name is visible next to the logo.
 - `brand.logoState` is `default`, `custom`, `loading` or `failed`, for display text.
 - `cachedBrandName({ app, config, tenant })` gives the name for a place with no query provider (a crash screen). It sends nothing.
-- `POWERED_BY_LINE` is the one text of the footer line, for the sign-in page and for the screens of every app. The line is the platform's: an app does not change it and gives no name for it. What a printed or exported document shows is each app's own decision; the module has no rule for it.
+- `POWERED_BY_LINE` is the platform's line, `Powered by Ajna`. The platform's sign-in page always shows it: no app and no branding changes it there. For an app's screens and documents, it is only the default of `brand.poweredBy`, for an app that passes no `app.poweredBy`.
 - `countsForProgress` is the predicate for `useIsFetching({ predicate: countsForProgress })`. The logo query has `meta: { handlesOwnProgress: true }`, so the app's progress indicator leaves it out.
 - `tenantConfigQuery(slug, fetcher)` and `prefetchTenantConfig(client, slug, fetcher)` give one shared read of the tenant config. `fetchTenantConfig(apiBase, slug)` is a fetcher with one rule. A 404 gives null (no config). Every other failure throws, so the query reads again (`TENANT_CONFIG_RETRIES`) and then is in its error state. `tenantConfigState()` changes the query's result into the inputs of `useOrgBrand`. Its `stale` flag is true when it gives the tab's copy after a failed read. `tenantConfigUrl` refuses a tenant that is not a slug (`..`, a path, an address): it throws and sends no request.
 - `useBrandFavicon(brand, appIcon)` is opt-in. It sets the tab icon to the logo only after the logo passed `safeLogoUrl` and loaded. In every other case it restores the app's own icon (`appIcon`). It changes only the first `link[rel~="icon"]` of the page. Other icon links (more sizes, `apple-touch-icon`) keep the app's icon.
