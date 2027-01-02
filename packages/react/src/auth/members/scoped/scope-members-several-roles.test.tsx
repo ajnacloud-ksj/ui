@@ -493,4 +493,17 @@ describe("New role and Change, in the Roles tab", () => {
         screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
       ).toBe(true);
   });
+
+  it("says at once that developer is a built-in name, listed here or not", async () => {
+    const fake = api(appAdmin);
+    fake.roles.mockResolvedValue(
+      ROLES_HERE.filter((r) => r.name !== "developer"),
+    );
+    await open(fake);
+    await userEvent.click(await screen.findByTestId("roles-new"));
+    await userEvent.type(screen.getByTestId("role-editor-name"), "Developer");
+    expect(screen.getByTestId("role-editor-problems").textContent).toContain(
+      "is a built-in role",
+    );
+  });
 });

@@ -63,6 +63,14 @@ function nameProblems(draft: RoleDraft, ctx: DraftContext): DraftProblem[] {
           "A name has lower-case letters, digits, - or _, and starts with a letter.",
       },
     ];
+  // Built in on every dev cell, and reserved everywhere: it is not listed elsewhere.
+  if (draft.name === "developer")
+    return [
+      {
+        code: "name_in_use",
+        message: '"developer" is a built-in role. Choose another name.',
+      },
+    ];
   if (ctx.existingNames.includes(draft.name))
     return [
       { code: "name_in_use", message: `A role "${draft.name}" exists here.` },
