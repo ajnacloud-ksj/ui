@@ -7,12 +7,13 @@ import type { RoleDefinition } from "./scope-contract";
 
 /**
  * The platform's own capabilities that do something in an app, in words. `members.*` reads as
- * one. `roles.define` is left out: it counts on the organisation's record only.
+ * one.
  */
 const PLATFORM_ACTIONS: readonly (readonly [string, string])[] = [
   ["scope.read", "Open the app and see its data"],
   ["data.write", "Change general data"],
   ["members.invite", "Manage members"],
+  ["roles.define", "Create and change roles"],
   ["owners.manage", "Add and change owners"],
   ["settings.write", "Change the app's settings"],
   ["data.import", "Import data"],

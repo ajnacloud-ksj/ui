@@ -186,7 +186,7 @@ describe("what is shown", () => {
 });
 
 describe("compose a role", () => {
-  it("preselects the least base, offers bases up to the composer's own, and shows each capability's label and tables", async () => {
+  it("preselects the least base, offers bases up to the composer's own, and shows each action by its label", async () => {
     await show(fakeApi(ADMIN));
     await userEvent.click(button("role-builder-new"));
     const base = screen.getByTestId("role-editor-base") as HTMLSelectElement;
@@ -196,12 +196,13 @@ describe("compose a role", () => {
       "member",
       "admin",
     ]);
-    expect(byId("role-cap-app.picking.write")?.textContent).toContain(
-      "Writes: pick_lists",
-    );
+    // Plain words: the action's label, never its technical name or its tables.
+    const picking = byId("role-cap-app.picking.write")?.textContent;
+    expect(picking).not.toContain("app.picking.write");
+    expect(picking).not.toContain("pick_lists");
     expect(checkbox("app.inventory.write").disabled).toBe(true);
     expect(byId("role-cap-app.inventory.write")?.textContent).toContain(
-      "You do not hold this capability",
+      "you do not have it yourself",
     );
   });
 

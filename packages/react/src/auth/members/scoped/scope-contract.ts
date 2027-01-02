@@ -41,6 +41,8 @@ export interface RoleDefinition {
   /** Where the role is given: this page, the Developers page or the owner's own flow. Only a
    *  cell with several roles per person says it. */
   assign_via?: "members" | "roster" | "owner";
+  /** True for a built-in role: it cannot be changed. */
+  read_only?: boolean;
   /** Everything the role allows, its base included. */
   effective_capabilities?: Capability[];
 }
