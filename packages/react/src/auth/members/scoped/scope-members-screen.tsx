@@ -24,8 +24,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/tabs";
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
 import { EditRolesDialog } from "./edit-roles-dialog";
 import { listsActions } from "./role-actions";
-import { RoleActionsTable } from "./role-actions-table";
 import { heldRoles, roleLabel } from "./role-sets";
+import { RolesTab } from "./roles-tab";
 import { membershipActivity } from "./scope-activity";
 import {
   isSlowAnswer,
@@ -904,11 +904,16 @@ export function ScopeMembersScreen({
             className="pt-4"
             data-testid="scope-members-roles"
           >
-            <RoleActionsTable
+            <RolesTab
               api={api}
               scope={scope}
+              orgScope={orgScope}
               label={label}
               roles={roles}
+              me={me}
+              viaOrg={viaOrg}
+              onChanged={() => reload("members")}
+              onSignInAgain={onSignInAgain}
             />
           </TabsContent>
         )}
