@@ -88,7 +88,7 @@ function fakeApi(member: Membership, roles = ROLES) {
         {
           name: "app.drawings.write",
           label: DRAWINGS,
-          tables: [],
+          tables: ["drawings"],
           reads: [],
           checked_in: [],
         },
@@ -350,7 +350,7 @@ describe("New role and Change, in the Roles tab", () => {
         SCOPE,
         "quality-lead",
         {
-          base: "viewer",
+          base: "member",
           capabilities: ["app.drawings.write"],
           expected_version: 0,
         },
@@ -415,5 +415,82 @@ describe("New role and Change, in the Roles tab", () => {
     expect(screen.getByTestId("roles-notice").textContent).toContain(
       "Someone else changed this",
     );
+  });
+
+  it("an action that changes data is not given to a role that starts as Viewer", async () => {
+    await open(api(appAdmin));
+    await userEvent.click(await screen.findByTestId("roles-new"));
+    const form = screen.getByTestId("role-editor");
+    await userEvent.type(screen.getByTestId("role-editor-name"), "checker");
+    await userEvent.click(within(form).getByLabelText(DRAWINGS));
+    await userEvent.selectOptions(screen.getByTestId("role-editor-base"), "viewer"); // prettier-ignore
+    expect(screen.getByTestId("role-editor-problems").textContent).toContain(
+      "the role must start as Member",
+    );
+    expect(
+      screen.getByTestId<HTMLButtonElement>("role-editor-save").disabled,
+    ).toBe(true);
+  });
+
+  it("an admin of the organisation who is not in the app also changes its roles", async () => {
+    const fake = api(appAdmin);
+    fake.me.mockImplementation((async (scope: string) => {
+      if (scope !== "org:acme") throw new ScopeMembersError("not_member", 404);
+      return {
+        ...ADMIN,
+        scope,
+        capabilities: [...READ, "members.read", "roles.define"],
+      };
+    }) as never);
+    await open(fake, "org:acme");
+    expect(await screen.findByTestId("roles-change-analyst")).toBeTruthy();
+  });
+
+  it("the owner of the organisation may make an owner role, whatever they are in the app", async () => {
+    const fake = api(appAdmin);
+    fake.me.mockImplementation((async (scope: string) =>
+      scope === "org:acme"
+        ? { ...ADMIN, scope, capabilities: [...DEFINES, "owners.manage"] }
+        : appAdmin) as never);
+    await open(fake, "org:acme");
+    await waitFor(() =>
+      expect(fake.me.mock.calls.flat()).toContain("org:acme"),
+    );
+    await userEvent.click(await screen.findByTestId("roles-new"));
+    const base = screen.getByTestId<HTMLSelectElement>("role-editor-base");
+    expect(Array.from(base.options, (o) => o.value)).toContain("owner");
+  });
+
+  it("a role with an action the app no longer has can be opened and repaired", async () => {
+    const fake = api(appAdmin);
+    fake.roles.mockResolvedValue(
+      ROLES_HERE.map((r) =>
+        r.name === "analyst"
+          ? {
+              ...r,
+              capabilities: [...r.capabilities, "app.gone.write"],
+              effective_capabilities: [
+                ...(r.effective_capabilities ?? []),
+                "app.gone.write",
+              ],
+            }
+          : r,
+      ),
+    );
+    await open(fake);
+    await userEvent.click(await screen.findByTestId("roles-change-analyst"));
+    expect(screen.getByTestId("role-cap-app.gone.write")).toBeTruthy();
+  });
+
+  it("a save in progress cannot be cancelled or sent twice", async () => {
+    const fake = api(appAdmin);
+    fake.putRole.mockReturnValue(new Promise(() => undefined));
+    await open(fake);
+    await userEvent.click(await screen.findByTestId("roles-change-analyst"));
+    await userEvent.click(screen.getByTestId("role-editor-save"));
+    for (const name of ["Cancel", "Save a new version"])
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
+      ).toBe(true);
   });
 });

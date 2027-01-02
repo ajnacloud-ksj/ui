@@ -6,7 +6,12 @@ import { Field, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 
 import type { CapabilityMenu, StarterRole } from "./role-contract";
-import { type DraftContext, draftProblems, type RoleDraft } from "./role-rules";
+import {
+  type DraftContext,
+  draftProblems,
+  needsMember,
+  type RoleDraft,
+} from "./role-rules";
 import {
   BASE_ROLES,
   type BaseRole,
@@ -26,7 +31,7 @@ const roleNameOf = (typed: string) =>
 const HOLDS_EVERY_ACTION: ReadonlySet<string> = new Set(["admin", "owner"]);
 
 const BASE_HELP: Readonly<Record<string, string>> = {
-  viewer: "Can open the app and see its data. Tick what else it can do.",
+  viewer: "Can open the app and see its data, and change nothing.",
   member:
     "Can also change general data. Tick which of the app's own actions it can do.",
   admin:
@@ -62,8 +67,13 @@ export function RoleEditor({
 }: RoleEditorProps) {
   const id = useId();
   const [name, setName] = useState(role?.name ?? "");
-  // The least base role is preselected for a new role.
-  const [base, setBase] = useState<string>(role?.base ?? BASE_ROLES[0]);
+  // The least base that can hold the app's actions is preselected for a new role.
+  const [base, setBase] = useState<string>(
+    role?.base ??
+      (menu.capabilities.some((c) => needsMember("viewer", c))
+        ? "member"
+        : BASE_ROLES[0]),
+  );
   const [saving, setSaving] = useState(false);
   const [caps, setCaps] = useState<readonly string[]>(role?.capabilities ?? []);
   const ctx: DraftContext = {
@@ -73,7 +83,8 @@ export function RoleEditor({
     existingNames,
     isNew: role === null,
   };
-  const draft = { name, base, capabilities: caps };
+  // A space typed last is a hyphen only once more of the name follows.
+  const draft = { name: name.replace(/-+$/, ""), base, capabilities: caps };
   const problems = draftProblems(draft, ctx);
   const bases = BASE_ROLES.filter(
     (b) => roleRank(b) <= roleRank(actorBase),
@@ -180,6 +191,7 @@ export function RoleEditor({
           ))}
         {menu.capabilities.map((c) => {
           const held = can(me, c.name);
+          const blocked = !held || needsMember(base, c);
           return (
             <label
               key={c.name}
@@ -189,7 +201,7 @@ export function RoleEditor({
               <input
                 type="checkbox"
                 checked={everything || caps.includes(c.name)}
-                disabled={everything || (!held && !caps.includes(c.name))}
+                disabled={everything || (blocked && !caps.includes(c.name))}
                 onChange={(e) => toggle(c.name, e.target.checked)}
               />
               <span>
@@ -197,6 +209,11 @@ export function RoleEditor({
                 {!held && (
                   <span className="block text-xs text-ajna-muted-foreground">
                     You cannot give this: you do not have it yourself.
+                  </span>
+                )}
+                {held && needsMember(base, c) && (
+                  <span className="block text-xs text-ajna-muted-foreground">
+                    Changes data: start the role as Member to give this.
                   </span>
                 )}
               </span>
@@ -224,7 +241,7 @@ export function RoleEditor({
         >
           {role ? "Save a new version" : "Create the role"}
         </Button>
-        <Button variant="secondary" onClick={onCancel}>
+        <Button variant="secondary" disabled={saving} onClick={onCancel}>
           Cancel
         </Button>
       </div>

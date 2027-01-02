@@ -34,7 +34,8 @@ export type DraftProblemCode =
   | "unknown_role"
   | "above_own_role"
   | "unknown_capability"
-  | "not_held";
+  | "not_held"
+  | "above_base";
 
 export interface DraftProblem {
   code: DraftProblemCode;
@@ -87,13 +88,22 @@ function baseProblems(draft: RoleDraft, ctx: DraftContext): DraftProblem[] {
   return [];
 }
 
+/** An action that writes tables needs a base that may change data: every base but viewer. */
+export function needsMember(
+  base: string,
+  capability: { tables: readonly unknown[] },
+): boolean {
+  return base === "viewer" && capability.tables.length > 0;
+}
+
 function capabilityProblems(
   draft: RoleDraft,
   ctx: DraftContext,
 ): DraftProblem[] {
-  const menu = new Set(ctx.menu.capabilities.map((c) => c.name));
+  const menu = new Map(ctx.menu.capabilities.map((c) => [c.name, c]));
   return draft.capabilities.flatMap((cap): DraftProblem[] => {
-    if (!menu.has(cap))
+    const listed = menu.get(cap);
+    if (!listed)
       return [
         {
           code: "unknown_capability",
@@ -104,7 +114,14 @@ function capabilityProblems(
       return [
         {
           code: "not_held",
-          message: `You do not hold "${cap}", so you cannot give it.`,
+          message: `You cannot give "${listed.label}": you do not have it yourself.`,
+        },
+      ];
+    if (needsMember(draft.base, listed))
+      return [
+        {
+          code: "above_base",
+          message: `"${listed.label}" changes data, so the role must start as Member.`,
         },
       ];
     return [];

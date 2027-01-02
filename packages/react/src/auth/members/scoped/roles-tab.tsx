@@ -7,7 +7,11 @@ import { Table } from "@/components/table";
 import { listsActions, roleActions } from "./role-actions";
 import { type CapabilityMenu, ROLE_DEFINE_CAPABILITY } from "./role-contract";
 import { RoleEditor } from "./role-editor";
-import { isBaseRoleName, type RoleDraft } from "./role-rules";
+import {
+  isBaseRoleName,
+  type RoleDraft,
+  unknownCapabilities,
+} from "./role-rules";
 import { roleLabel } from "./role-sets";
 import {
   isSlowAnswer,
@@ -72,35 +76,56 @@ interface Composer {
 }
 
 /**
- * The app's own admin defines its roles, and so does an admin of its organisation, who holds
- * every action of the app there. The organisation's answer is read only when the app's own does
- * not settle it. The server decides every save.
+ * The person's answer in the organisation, whole (the members list keeps a part of it only), or
+ * null. An admin of the organisation defines the app's roles too, and its owner may go higher
+ * than their role in the app says, so it is read unless the app's own answer is an owner's.
  */
-async function readComposer(
+async function readOrgAnswer(
   api: ScopeMembersApi,
   orgScope: ScopeId | undefined,
   me: Me,
-  viaOrg: boolean,
-  roles: readonly RoleDefinition[],
-): Promise<{ me: Me; throughOrg: boolean; base: BaseRole } | null> {
-  const of = (who: Me, throughOrg: boolean) => {
-    const base = roles.find((r) => r.name === who.role_name)?.base;
-    return base && can(who, ROLE_DEFINE_CAPABILITY)
-      ? { me: who, throughOrg, base }
-      : null;
-  };
-  const own = of(me, viaOrg);
-  if (own || viaOrg || !orgScope) return own;
-  // Not a member of the organisation, or no answer: nothing is offered.
-  const org = await api.me(orgScope).catch(() => null);
-  return org && of(org, true);
+): Promise<Me | null> {
+  if (!orgScope || can(me, "owners.manage")) return null;
+  // Not a member of the organisation, or no answer: only the app's own answer counts.
+  return api.me(orgScope).catch(() => null);
+}
+
+/** What the server counts: the app's own answer, and the organisation's when it defines roles,
+ *  which holds every action of the app. The server decides every save. */
+function composerOf(
+  own: Me | null,
+  org: Me | null,
+  menu: CapabilityMenu,
+): Composer | null {
+  const viaOrg = org && can(org, ROLE_DEFINE_CAPABILITY) ? org : null;
+  const capabilities = [
+    ...new Set([
+      ...(own?.capabilities ?? []),
+      ...(viaOrg?.capabilities ?? []),
+      ...(viaOrg ? menu.capabilities.map((c) => c.name) : []),
+    ]),
+  ];
+  const from = viaOrg ?? own;
+  if (!from || !capabilities.includes(ROLE_DEFINE_CAPABILITY)) return null;
+  // Only an admin or owner base carries roles.define, and only an owner's owners.manage.
+  const base = capabilities.includes("owners.manage") ? "owner" : "admin";
+  return { me: { ...from, capabilities }, base };
 }
 
 /** A role of this organisation the person may change: never a built-in one, never one above
- *  their own. */
-function mayChange(role: RoleDefinition, composer: Composer): boolean {
+ *  their own. An action the app no longer has gives nothing, so it does not count. */
+function mayChange(
+  role: RoleDefinition,
+  composer: Composer,
+  menu: CapabilityMenu,
+): boolean {
   if (role.read_only || isBaseRoleName(role.name)) return false;
-  return (role.effective_capabilities ?? []).every((c) => can(composer.me, c));
+  const gone = new Set(
+    unknownCapabilities(role, menu).filter((c) => c.startsWith("app.")),
+  );
+  return (role.effective_capabilities ?? []).every(
+    (c) => gone.has(c) || can(composer.me, c),
+  );
 }
 
 type Notice =
@@ -136,8 +161,7 @@ export function RolesTab({
   onSignInAgain,
 }: RolesTabProps) {
   const [menu, setMenu] = useState<Menu>({ state: "loading" });
-  const [found, setFound] =
-    useState<Awaited<ReturnType<typeof readComposer>>>(null);
+  const [org, setOrg] = useState<Me | null>(null);
   const [editing, setEditing] = useState<RoleDefinition | "new" | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const load = useCallback(() => {
@@ -150,13 +174,11 @@ export function RolesTab({
   useEffect(load, [load]);
   useEffect(() => {
     let live = true;
-    void readComposer(api, orgScope, me, viaOrg, roles).then(
-      (next) => live && setFound(next),
-    );
+    void readOrgAnswer(api, orgScope, me).then((next) => live && setOrg(next));
     return () => {
       live = false;
     };
-  }, [api, orgScope, me, viaOrg, roles]);
+  }, [api, orgScope, me]);
 
   if (!listsActions(roles)) return null;
   if (menu.state === "loading")
@@ -184,19 +206,7 @@ export function RolesTab({
       </div>
     );
 
-  // An admin of the organisation holds every action of the app there.
-  const composer: Composer | null = found && {
-    base: found.base,
-    me: found.throughOrg
-      ? {
-          ...found.me,
-          capabilities: [
-            ...found.me.capabilities,
-            ...menu.menu.capabilities.map((c) => c.name),
-          ],
-        }
-      : found.me,
-  };
+  const composer = composerOf(viaOrg ? null : me, org, menu.menu);
 
   const save = async (before: RoleDefinition | null, draft: RoleDraft) => {
     setNotice(null);
@@ -303,21 +313,23 @@ export function RolesTab({
               {roles.map((r) => (
                 <Table.Head key={r.name} scope="col">
                   {roleLabel(roles, r.name)}
-                  {composer && editing === null && mayChange(r, composer) && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ml-1"
-                      aria-label={`Change the role ${roleLabel(roles, r.name)}`}
-                      onClick={() => {
-                        setNotice(null);
-                        setEditing(r);
-                      }}
-                      data-testid={`roles-change-${r.name}`}
-                    >
-                      Change
-                    </Button>
-                  )}
+                  {composer &&
+                    editing === null &&
+                    mayChange(r, composer, menu.menu) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="ml-1"
+                        aria-label={`Change the role ${roleLabel(roles, r.name)}`}
+                        onClick={() => {
+                          setNotice(null);
+                          setEditing(r);
+                        }}
+                        data-testid={`roles-change-${r.name}`}
+                      >
+                        Change
+                      </Button>
+                    )}
                 </Table.Head>
               ))}
             </Table.Row>

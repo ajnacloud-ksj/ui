@@ -186,11 +186,11 @@ describe("what is shown", () => {
 });
 
 describe("compose a role", () => {
-  it("preselects the least base, offers bases up to the composer's own, and shows each action by its label", async () => {
+  it("preselects the least base that can hold the actions, offers bases up to the composer's own, and shows each action by its label", async () => {
     await show(fakeApi(ADMIN));
     await userEvent.click(button("role-builder-new"));
     const base = screen.getByTestId("role-editor-base") as HTMLSelectElement;
-    expect(base.value).toBe("viewer");
+    expect(base.value).toBe("member"); // these actions change data
     expect(Array.from(base.options).map((o) => o.value)).toEqual([
       "viewer",
       "member",

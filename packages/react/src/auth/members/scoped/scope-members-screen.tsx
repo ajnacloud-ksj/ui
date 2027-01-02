@@ -180,7 +180,6 @@ const VIA_ORG_CAPABILITIES = new Set([
   "members.role.assign",
   "members.suspend",
   "members.remove",
-  "roles.define",
 ]);
 
 /** The caller's answer for this scope: their own, or (for an app scope whose own answer is
